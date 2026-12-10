@@ -143,3 +143,4 @@ Invoke-Mic 2
 Assert-Hash $runtime $stockHash
 foreach ($file in $winKeyBackups.Keys) { Assert-Hash $file $winKeyBackups[$file] }
 "Deployment matrix passed in $fixture"
+exit 0
