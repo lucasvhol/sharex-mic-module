@@ -4,42 +4,88 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using ShareXMic;
+using ShareXMic.Deployment;
 
 internal static class StartupHook
 {
+    private static int initialized;
+
     public static void Initialize()
     {
-        string options = Environment.GetEnvironmentVariable("SHAREX_MIC_OPTIONS");
-        string trace = Environment.GetEnvironmentVariable("SHAREX_MIC_TRACE");
-        string feedbackPath = Environment.GetEnvironmentVariable("SHAREX_MIC_FEEDBACK_PATH");
-        Environment.SetEnvironmentVariable("SHAREX_MIC_OPTIONS", null);
-        Environment.SetEnvironmentVariable("SHAREX_MIC_TRACE", null);
-        Environment.SetEnvironmentVariable("SHAREX_MIC_FEEDBACK_PATH", null);
+        if (Interlocked.Exchange(ref initialized, 1) != 0) return;
 
-        // Scope the opt-in to this ShareX process, including when ShareX starts a helper.
-        var remaining = new List<string>();
-        string hooks = Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") ?? "";
-        string thisHook = typeof(StartupHook).Assembly.Location;
-        foreach (string entry in hooks.Split(Path.PathSeparator))
-            if (entry.Length > 0 && !string.Equals(entry, thisHook, StringComparison.OrdinalIgnoreCase))
-                remaining.Add(entry);
-        Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS",
-            remaining.Count == 0 ? null : string.Join(Path.PathSeparator.ToString(), remaining));
-
-        if (string.IsNullOrEmpty(options)) return;
+        string trace = null;
+        string log = null;
+        long entered = Stopwatch.GetTimestamp();
         try
         {
+            Assembly host = Assembly.GetEntryAssembly();
+            string directory = AppContext.BaseDirectory;
+            string exe = Environment.ProcessPath;
+            if (host?.GetName().Name != "ShareX" || exe == null ||
+                !string.Equals(exe, Path.Combine(directory, "ShareX.exe"), StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(host.Location, Path.Combine(directory, "ShareX.dll"), StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string config = Preferences.DirectoryFor(directory);
+            log = Path.Combine(config, "module.log");
+            if (File.Exists(Path.Combine(config, "trace.enabled"))) trace = Path.Combine(config, "trace.csv");
+            string path = Path.Combine(config, "settings.json");
+            string feedback = path + ".feedback";
+            if (host.GetName().Version?.ToString(3) != HostCompatibility.Release ||
+                Environment.Version.ToString(3) != HostCompatibility.RuntimeVersion)
+                throw new InvalidOperationException("This ShareX version or bundled runtime is unsupported.");
+            HostCompatibility.Check(directory, false);
+            ShortcutSettings options = ReadOptions(path, feedback, log);
+            bool interactive = !Environment.GetCommandLineArgs().Contains("-silent", StringComparer.OrdinalIgnoreCase);
+
             ShareXBridge.Trace(trace, "loaded", Environment.Version.ToString());
-            new ShareXBridge(Assembly.GetEntryAssembly(), options, trace, feedbackPath).WaitForShareX();
+            new ShareXBridge(host, options, trace, feedback, log, entered, interactive).WaitForShareX();
         }
         catch (Exception exception)
         {
-            ShareXBridge.Trace(trace, "startup_error", exception.GetBaseException().Message);
+            Report(log, trace, "startup_error", exception);
         }
+    }
+
+    private static ShortcutSettings ReadOptions(string path, string feedback, string log)
+    {
+        Preferences settings = new();
+        if (File.Exists(path))
+        {
+            try
+            {
+                var saved = Preferences.Read(path);
+                saved.Resolve();
+                settings = saved;
+            }
+            catch (Exception exception) { Report(log, null, "settings_error", exception); }
+        }
+        if (File.Exists(feedback))
+        {
+            try { return settings.Resolve(File.ReadAllText(feedback)); }
+            catch (Exception exception) { Report(log, null, "settings_error", exception); }
+        }
+        return settings.Resolve();
+    }
+
+    internal static void Report(string log, string trace, string stage, Exception exception)
+    {
+        string message = exception.GetBaseException().Message;
+        ShareXBridge.Trace(trace, stage, message);
+        if (log == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(log));
+            if (File.Exists(log) && new FileInfo(log).Length > 128 * 1024) File.Delete(log);
+            ShareXBridge.Trace(log, stage, message);
+        }
+        catch (Exception) { }
     }
 }
 
@@ -52,6 +98,7 @@ namespace ShareXMic
 
         private readonly Assembly shareX;
         private readonly string trace;
+        private readonly string log;
         private readonly int key;
         private readonly int modifiers;
         private readonly CaptureRole role;
@@ -61,7 +108,7 @@ namespace ShareXMic
         private FeedbackMode feedback;
         private readonly bool showReady;
         private readonly Queue<Request> pending = new Queue<Request>();
-        private readonly long startup = Stopwatch.GetTimestamp();
+        private readonly long startup;
 
         private object dispatcher;
         private MethodInfo post;
@@ -91,22 +138,22 @@ namespace ShareXMic
             internal Action<bool?, string> Status;
         }
 
-        internal ShareXBridge(Assembly shareX, string options, string trace, string feedbackPath)
+        internal ShareXBridge(Assembly shareX, ShortcutSettings options, string trace, string feedbackPath, string log, long entered, bool interactive)
         {
             if (shareX == null || shareX.GetName().Name != "ShareX")
                 throw new InvalidOperationException("The module requires the ShareX host.");
             this.shareX = shareX;
             this.trace = trace;
+            this.log = log;
+            startup = entered;
             this.feedbackPath = feedbackPath;
-            string[] parts = options.Split(',');
-            modifiers = int.Parse(parts[0], CultureInfo.InvariantCulture);
-            key = int.Parse(parts[1], CultureInfo.InvariantCulture);
-            role = (CaptureRole)int.Parse(parts[2], CultureInfo.InvariantCulture);
-            intercept = parts[3] == "Hook";
-            sound = parts[4] == "1";
-            if (parts[5] == "1") feedback = FeedbackMode.Compact;
-            else if (!Enum.TryParse(parts[5], true, out feedback)) feedback = FeedbackMode.Off;
-            showReady = feedback != FeedbackMode.Off && parts.Length > 6 && parts[6] == "1";
+            modifiers = options.Modifiers;
+            key = options.Key;
+            role = (CaptureRole)options.Role;
+            intercept = options.UseHook;
+            sound = options.Sound;
+            feedback = Enum.Parse<FeedbackMode>(options.Feedback);
+            showReady = feedback != FeedbackMode.Off && interactive;
         }
 
         internal void WaitForShareX()
@@ -129,7 +176,7 @@ namespace ShareXMic
                 }
                 catch (Exception exception)
                 {
-                    Trace(trace, "startup_error", exception.GetBaseException().Message);
+                    StartupHook.Report(log, trace, "startup_error", exception);
                 }
             }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         }
@@ -166,7 +213,7 @@ namespace ShareXMic
             catch (Exception exception)
             {
                 string message = exception.GetBaseException().Message;
-                Trace(trace, "binding_error", message);
+                StartupHook.Report(log, trace, "binding_error", exception);
                 Notify("Microphone shortcut unavailable. " + message);
                 DisposeBinding();
             }
@@ -227,11 +274,9 @@ namespace ShareXMic
                 string staged = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
                     File.WriteAllText(staged, value);
-                    if (File.Exists(path))
-                        typeof(File).GetMethod("Move", new[] { typeof(string), typeof(string), typeof(bool) })
-                            .Invoke(null, new object[] { staged, path, true });
-                    else File.Move(staged, path);
+                    File.Move(staged, path, true);
                 }
                 finally { if (File.Exists(staged)) File.Delete(staged); }
             }
@@ -279,7 +324,7 @@ namespace ShareXMic
         private void ShortcutError(Exception exception)
         {
             string message = exception.GetBaseException().Message;
-            Trace(trace, "binding_error", message);
+            StartupHook.Report(log, trace, "binding_error", exception);
             Notify("Microphone shortcut unavailable. " + message);
         }
 
@@ -476,22 +521,33 @@ namespace ShareXMic
 
         private void DisposeBinding()
         {
+            if (disposed) return;
             disposed = true;
-            ReleaseShortcut();
-            if (hotkeyEditor != null) hotkeyEditor.Dispose();
-            if (toggledHandler != null)
-                toggledField.SetValue(subscribedManager,
-                    Delegate.Remove((Delegate)toggledField.GetValue(subscribedManager), toggledHandler));
-            if (toolMenu != null) toolMenu.Dispose();
-            if (trayStatus != null) trayStatus.Dispose();
-            if (microphoneTool != null) microphoneTool.Dispose();
-            if (overlay != null) overlay.Dispose();
-            if (exitHandler != null)
-            {
-                exit.RemoveEventHandler(lifetime, exitHandler);
-                exitHandler = null;
-            }
             lock (pending) pending.Clear();
+
+            Cleanup(ReleaseShortcut);
+            Cleanup(() => hotkeyEditor?.Dispose());
+            Cleanup(() =>
+            {
+                if (toggledHandler != null)
+                    toggledField.SetValue(subscribedManager,
+                        Delegate.Remove((Delegate)toggledField.GetValue(subscribedManager), toggledHandler));
+            });
+            Cleanup(() => toolMenu?.Dispose());
+            Cleanup(() => trayStatus?.Dispose());
+            Cleanup(() => microphoneTool?.Dispose());
+            Cleanup(() => overlay?.Dispose());
+            Cleanup(() =>
+            {
+                if (exitHandler != null) exit.RemoveEventHandler(lifetime, exitHandler);
+            });
+            exitHandler = null;
+        }
+
+        private void Cleanup(Action action)
+        {
+            try { action(); }
+            catch (Exception exception) { StartupHook.Report(log, trace, "cleanup_error", exception); }
         }
 
         private void ReleaseShortcut()
@@ -515,8 +571,7 @@ namespace ShareXMic
             {
                 File.AppendAllText(path, stage + "," + value.Replace("\r", " ").Replace("\n", " ") + Environment.NewLine);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception) { }
         }
     }
 }

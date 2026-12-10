@@ -1,33 +1,38 @@
 [CmdletBinding()]
-param([switch]$FrameworkCompiler)
+param(
+    [string]$DotNet = 'dotnet',
+    [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$Version = '0.2.0',
+    [string]$NuGetSource
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'artifacts'
-$package = Join-Path $out 'module'
-$null = New-Item -ItemType Directory -Force -Path $out, $package
+$module = Join-Path $out 'module'
+$release = Join-Path $out "release-$Version"
+$null = New-Item -ItemType Directory -Force -Path $out, $module, $release
 
-if ($FrameworkCompiler) {
-    # Diagnostic build for machines with the inbox Framework compiler and no SDK.
-    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $source = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.cs' | ForEach-Object FullName)
-    & $csc /nologo /optimize+ /platform:x64 /target:library "/out:$package\ShareXMic.dll" /reference:System.Windows.Forms.dll $source
-    if ($LASTEXITCODE) { throw 'Module compilation failed.' }
-    & $csc /nologo /optimize+ /platform:x64 "/out:$out\EndpointProbe.exe" "$root\src\Endpoint.cs" "$root\tools\EndpointProbe.cs"
-    if ($LASTEXITCODE) { throw 'Probe compilation failed.' }
-    & $csc /nologo /optimize+ /platform:x64 "/out:$out\ShortcutTests.exe" /reference:System.Windows.Forms.dll "$root\src\Hotkey.cs" "$root\tests\ShortcutTests.cs"
-    if ($LASTEXITCODE) { throw 'Test compilation failed.' }
-    & "$out\ShortcutTests.exe"
-    if ($LASTEXITCODE) { throw 'Shortcut tests failed.' }
-}
-else {
-    & dotnet build "$root\src\ShareXMic.csproj" -c Release -o $package
-    if ($LASTEXITCODE) { throw 'Module compilation failed.' }
-    & dotnet build "$root\tools\EndpointProbe.csproj" -c Release -o "$out\probe"
-    if ($LASTEXITCODE) { throw 'Probe compilation failed.' }
-    & dotnet run --project "$root\tests\ShortcutTests.csproj" -c Release
-    if ($LASTEXITCODE) { throw 'Shortcut tests failed.' }
-}
+& $DotNet build "$root\src\ShareXMic.csproj" -c Release -o $module "-p:Version=$Version"
+if ($LASTEXITCODE) { throw 'Module compilation failed.' }
+& $DotNet build "$root\tools\EndpointProbe.csproj" -c Release -o "$out\probe"
+if ($LASTEXITCODE) { throw 'Probe compilation failed.' }
+& $DotNet run --project "$root\tests\ShortcutTests.csproj" -c Release
+if ($LASTEXITCODE) { throw 'Shortcut tests failed.' }
+& $DotNet run --project "$root\tests\migration\MigrationTests.csproj" -c Release
+if ($LASTEXITCODE) { throw 'Migration tests failed.' }
 
-foreach ($name in 'Launch.ps1', 'Compatibility.ps1', 'compatibility.json', 'Install.ps1') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $package -Force
-}
+$publish = @('publish', "$root\patcher\ShareX.MicPatcher.csproj", '-c', 'Release', '--self-contained',
+    '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:DebugType=None',
+    "-p:Version=$Version", "-p:ModulePath=$module\ShareXMic.dll", '-o', $release)
+if ($NuGetSource) { $publish += @('--source', $NuGetSource) }
+& $DotNet @publish
+if ($LASTEXITCODE) { throw 'Portable patcher compilation failed.' }
+
+Copy-Item -LiteralPath "$root\install.ps1" -Destination $release -Force
+$names = @('ShareX.MicPatcher.exe', 'install.ps1')
+$hashes = @($names | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $release $_)).Hash, $_ })
+$checksums = Join-Path $release 'SHA256SUMS.txt'
+$hashes | Set-Content -LiteralPath $checksums -Encoding ASCII
+$zip = "ShareX.MicPatcher-v$Version-win-x64.zip"
+Compress-Archive -LiteralPath @((Join-Path $release $names[0]), (Join-Path $release $names[1]), $checksums) -DestinationPath (Join-Path $release $zip) -Force
+'{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $release $zip)).Hash, $zip |
+    Add-Content -LiteralPath $checksums -Encoding ASCII

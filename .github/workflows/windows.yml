@@ -1,16 +1,83 @@
 name: Windows checks
-on: [push, pull_request, workflow_dispatch]
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - shell: powershell
-        run: ./scripts/Build.ps1
-      - shell: powershell
-        run: ./tests/Compatibility.Tests.ps1
+      - name: Choose package version
+        id: version
+        shell: pwsh
+        run: |
+          $version = '0.2.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') { throw 'Invalid release tag.' }
+            $version = $Matches[1]
+          }
+          "value=$version" >> $env:GITHUB_OUTPUT
+      - name: Build and package
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: ./scripts/Build.ps1 -Version $env:PACKAGE_VERSION
+      - name: Verify configuration and both patch orders
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          ./tests/Compatibility.Tests.ps1
+          $root = (Resolve-Path artifacts).Path
+          $stock = Join-Path $root 'ShareX-22.5.0-portable-x64.zip'
+          $winkey = Join-Path $root 'ShareX.WinKeyPatcher.exe'
+          Invoke-WebRequest 'https://github.com/ShareX/ShareX/releases/download/v22.5.0/ShareX-22.5.0-portable-x64.zip' -OutFile $stock
+          Invoke-WebRequest 'https://github.com/lucasvhol/sharex-winkey-patcher/releases/download/v1.0.0/ShareX.WinKeyPatcher.exe' -OutFile $winkey
+          if ((Get-FileHash $stock).Hash -ne '52C398B3FC544C5EE37530F6272F52913AEC0EA1DC7666EE50DE2AB78BF0DF4E') { throw 'ShareX fixture digest mismatch.' }
+          if ((Get-FileHash $winkey).Hash -ne 'F45C284737B3D72CC869CE634351B71FF5F60D92C741134EF3B756848AC0BBB5') { throw 'WinKey fixture digest mismatch.' }
+          $fixture = Join-Path $root 'stock'
+          Expand-Archive -LiteralPath $stock -DestinationPath $fixture
+          ./tests/Patcher.Tests.ps1 -StockDirectory $fixture -Patcher "$root\release-$env:PACKAGE_VERSION\ShareX.MicPatcher.exe" -WinKeyPatcher $winkey
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShareX.MicPatcher-${{ steps.version.outputs.value }}-win-x64
+          path: artifacts/release-${{ steps.version.outputs.value }}/*
+          if-no-files-found: error
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: ShareX.MicPatcher-${{ needs.build.outputs.version }}-win-x64
+          path: release
+      - name: Stage draft release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'The release commit must be on main.' }
+          $assets = (Get-ChildItem release -File).FullName
+          gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes @assets
+          if ($LASTEXITCODE) { throw 'Draft release creation failed.' }
