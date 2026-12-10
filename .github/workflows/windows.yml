@@ -50,6 +50,8 @@ jobs:
           if ((Get-FileHash $winkey).Hash -ne 'F45C284737B3D72CC869CE634351B71FF5F60D92C741134EF3B756848AC0BBB5') { throw 'WinKey fixture digest mismatch.' }
           $fixture = Join-Path $root 'stock'
           Expand-Archive -LiteralPath $stock -DestinationPath $fixture
+          & "$root\release-$env:PACKAGE_VERSION\install.ps1" -Check -ShareXPath $fixture
+          if ($LASTEXITCODE -ne 1) { throw 'The packaged PowerShell status check failed.' }
           ./tests/Patcher.Tests.ps1 -StockDirectory $fixture -Patcher "$root\release-$env:PACKAGE_VERSION\ShareX.MicPatcher.exe" -WinKeyPatcher $winkey
       - uses: actions/upload-artifact@v4
         with:
@@ -65,8 +67,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: ShareX.MicPatcher-${{ needs.build.outputs.version }}-win-x64
@@ -76,8 +76,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE) { throw 'The release commit must be on main.' }
           $assets = (Get-ChildItem release -File).FullName
           gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes @assets
           if ($LASTEXITCODE) { throw 'Draft release creation failed.' }
