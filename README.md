@@ -1,37 +1,51 @@
 # ShareX Microphone Module
 
-Phase 0 prototype for ShareX 22.5.0 x64. Press **Win + Alt + K** to toggle the Windows default communications microphone. Choose a different shortcut or the default multimedia capture endpoint in the module settings. ShareX reports the endpoint state after reading it back.
+Press **Win + Alt + K** to toggle the default Windows communications microphone from ShareX. ShareX reads back the endpoint state and can show a notification or play a sound. The module supports the verified **ShareX 22.5.0 x64** setup and portable layouts, including **ShareX WinKey Patcher v1.0.0**.
 
-The module runs inside the ShareX process when started from the **ShareX Microphone** shortcut. It uses Windows Core Audio and the runtime bundled with ShareX. Installation is per user. The module leaves the ShareX application files, profile, and WinKey Patcher backups intact.
+## Install or restore
 
-When feedback is enabled, an interactive launch shows a brief **Shortcut ready** confirmation after registration. The sign-in shortcut starts quietly.
-
-## Status, notifications, and shortcut
-
-- **Tools → System → Microphone** shows the selected endpoint's mute state. Open it or click **Refresh status** to read Windows again. Choose **Compact**, **Detailed**, or **Off** under **Toggle notification**. The setting applies immediately and survives restart.
-- **ShareX tray menu → Microphone status** reads the same endpoint and shows its state in the corner. Checking status leaves mute untouched and works when automatic notifications are off.
-- **Hotkey settings → Toggle microphone status** lets you capture another shortcut. The initial row shows your current module shortcut. To add another row, choose **Add**, select **Toggle microphone status** from the task picker, then set the hotkey. The module applies the changes when the editor closes. Module rows and shortcut preferences live with the module, and ShareX's saved workflow file contains its ordinary tasks.
-
-Compact shows the ShareX microphone or microphone-off glyph. Detailed adds the verified mute state and device role. Off keeps error alerts. The optional sound setting is independent.
-
-## Build and try it
-
-From Windows PowerShell or PowerShell 7, with the .NET 11 SDK available:
+Download and extract the versioned Windows x64 archive. Open PowerShell in the extracted folder and run the command you need. The script verifies the patcher against `SHA256SUMS.txt` before it runs. [Release assets](https://github.com/lucasvhol/sharex-mic-module/releases)
 
 ```powershell
-./scripts/Build.ps1
-./tests/Compatibility.Tests.ps1
-./artifacts/probe/EndpointProbe.exe status communications
+.\install.ps1
+.\install.ps1 -Check
+.\install.ps1 -Restore
+.\install.ps1 -Gui
+.\install.ps1 -ShareXPath 'D:\Apps\ShareX'
 ```
 
-Close ShareX and install from the built package. Then launch **ShareX Microphone** from the Start menu.
+You can also run `ShareX.MicPatcher.exe` with the same options. The patcher is portable and includes its own runtime. It requests administrator access when the ShareX directory requires it. When a patch or restore needs to change files, the patcher requests a graceful exit from ShareX and reopens any instance it closed.
 
-```powershell
-./artifacts/module/Install.ps1 -ShareXDirectory 'C:\Program Files\ShareX'
+After applying, open ShareX through its existing shortcut or `ShareX.exe`. ShareX's own **Run ShareX when Windows starts** setting controls sign-in startup. Restore removes the microphone hook and retains microphone preferences for reinstallation. You can apply or restore the WinKey patch independently.
+
+If you used the Phase 0 launcher, applying the patch copies preferences for the matching installation and removes its verified Start menu and startup shortcuts. Use ShareX's own sign-in setting if you had enabled sign-in through the Phase 0 shortcut.
+
+## Status, notifications, and shortcuts
+
+- **Tools → System → Microphone** reads the endpoint state and offers **Compact**, **Detailed**, or **Off** toggle notifications.
+- **ShareX tray menu → Microphone status** checks mute without changing it, including when automatic notifications are off.
+- **Hotkey settings → Toggle microphone status** lets you edit or add shortcuts. Changes take effect when the editor closes. Choose an alternate chord when Windows or another app owns **Win + Alt + K**.
+
+The module reads `settings.json` from the per-installation directory shown by `-Check`, under `%LOCALAPPDATA%\ShareX\Microphone`. Create `settings.json` there to change the endpoint role, initial shortcut, route, or sound. The following values are the defaults.
+
+```json
+{
+  "Shortcut": "Win+Alt+K",
+  "Role": "Communications",
+  "Route": "Native",
+  "Sound": false,
+  "Feedback": "Compact"
+}
 ```
 
-Installer options include `-Shortcut 'Ctrl+Shift+F11'`, `-Role Multimedia`, `-Feedback Detailed`, `-Sound`, and `-AtSignIn`. `-QuietFeedback` is equivalent to `-Feedback Off`. Passing `-Shortcut` replaces the module's edited shortcut list. If you use the module sign-in shortcut, turn off ShareX's own sign-in setting to avoid a launch race. Run `Install.ps1 -Remove` from the package with ShareX closed to remove the module.
+Choose `Multimedia` to use the Windows default multimedia capture endpoint. The optional `Hook` route retains the experimental low-level keyboard implementation. The Hotkey settings editor and notification picker save their choices alongside the JSON file and take precedence over its initial values. Restart ShareX after editing the JSON.
 
-The default route uses native Windows registration. The optional `-Route Hook` is an experimental alternative for compatibility testing. Its behavior with live calls, system-owned hotkeys, and other keyboard interception tools needs validation before release. The allowlist admits the observed stock and WinKey-patched assembly pairs only. When ShareX updates, use the launcher in stock mode or start ShareX directly until the new assembly set has been verified.
+## Updates and recovery
 
-See the [architecture](docs/architecture.md), [validation procedure](docs/validation.md), and [measured results](docs/results.md).
+After a ShareX update, run `-Check` and reapply when the new build is supported. The patcher verifies the host and its bundled runtime. Use `-Restore` if the hook DLL is missing or if you are moving a portable installation. Restore before moving the folder where possible, then apply at the new path.
+
+The patcher writes `%LOCALAPPDATA%\ShareX\Microphone\patcher.log`. The module records startup and binding errors in `module.log` beside the per-installation preferences.
+
+Build from source with the .NET 11 SDK using `.\scripts\Build.ps1`. The build creates the portable executable, script, versioned ZIP, and SHA-256 manifest under `artifacts\release-0.2.0`.
+
+[Architecture](docs/architecture.md) · [Validation procedure](docs/validation.md) · [Validation results](docs/results.md)

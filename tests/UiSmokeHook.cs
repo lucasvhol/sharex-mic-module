@@ -15,7 +15,7 @@ internal static class StartupHook
     private static Assembly module;
     private static object dispatcher, background;
     private static MethodInfo post;
-    private static string root;
+    private static string root, preferences;
     private static object tool, editor;
     private static object overlay;
     private static string status;
@@ -23,7 +23,8 @@ internal static class StartupHook
     public static void Initialize()
     {
         root = Environment.GetEnvironmentVariable("SHAREX_MIC_UI_SMOKE");
-        if (string.IsNullOrEmpty(root)) return;
+        preferences = Environment.GetEnvironmentVariable("SHAREX_MIC_UI_PREFERENCES");
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(preferences)) return;
         shareX = Assembly.GetEntryAssembly();
         object ready = shareX.GetType("ShareX.SingleInstanceCommandRouter").GetField("_ready", All).GetValue(null);
         ((Task)Get(ready, "Task")).ContinueWith(unused =>
@@ -65,12 +66,12 @@ internal static class StartupHook
         status = (string)Get(fields[0], "Text");
         Require(status == "Muted" || status == "Unmuted", "Tool status was " + status);
         Set(fields[4], "SelectedIndex", 1);
-        Require(File.ReadAllText(Path.Combine(root, "settings.json.feedback")) == "Detailed", "Feedback did not save.");
+        Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Detailed", "Feedback did not save.");
         Set(fields[4], "SelectedIndex", 0);
-        Require(File.ReadAllText(Path.Combine(root, "settings.json.feedback")) == "Compact", "Feedback did not update.");
+        Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Compact", "Feedback did not update.");
         Render(tool, "microphone-tool.png");
         Set(fields[4], "SelectedIndex", 2);
-        Require(File.ReadAllText(Path.Combine(root, "settings.json.feedback")) == "Off", "Quiet mode did not save.");
+        Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Off", "Quiet mode did not save.");
         Log("read-only status and saved preference");
 
         var type = module.GetType("ShareXMic.MicOverlay");
@@ -138,7 +139,7 @@ internal static class StartupHook
         Set(model, "SelectedItem", existing);
         model.GetType().GetMethod("RemoveSelected").Invoke(model, null);
         editor.GetType().GetMethod("Close", Type.EmptyTypes).Invoke(editor, null);
-        Require(File.ReadAllText(Path.Combine(root, "settings.json.hotkeys")) == "6,121", "Shortcut did not save.");
+        Require(File.ReadAllText(Path.Combine(preferences, "settings.json.hotkeys")) == "6,121", "Shortcut did not save.");
         Log("native hotkey editor added, changed and removed module rows");
 
         Next(Phase6);

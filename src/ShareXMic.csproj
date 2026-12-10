@@ -4,4 +4,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../shared/*.cs" Link="Deployment/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../scripts/compatibility.json" LogicalName="compatibility.json" />
+    <EmbeddedResource Include="../scripts/stock-runtimeconfig.json" LogicalName="stock-runtimeconfig.json" />
+  </ItemGroup>
 </Project>

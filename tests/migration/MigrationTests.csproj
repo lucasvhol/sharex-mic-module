@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="MigrationTests.cs" />
+    <Compile Include="../../patcher/LegacyMigration.cs;../../patcher/PatchFiles.cs;../../patcher/ShareXInstallation.cs" />
+    <Compile Include="../../tools/HostWindows.cs;../../shared/*.cs" />
+  </ItemGroup>
+</Project>

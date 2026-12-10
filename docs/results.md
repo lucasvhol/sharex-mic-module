@@ -1,48 +1,42 @@
-# Phase 0 results
+# Deployment validation results
 
-Measured on Windows 11 build 26200.9974 in a standard-user session with disposable x64 ShareX 22.5.0 copies. The stock fixture used the original assembly pair from the installed copy's backups. The patched fixture used the observed installed WinKey assembly pair. Both used isolated portable-mode profiles. The local build used the Windows Framework C# compiler because the session had runtimes and no .NET SDK. The module loaded in the ShareX apphost's bundled .NET 11.0.0 runtime.
+Validation used Windows 11 Pro build 26300, the official ShareX 22.5.0 portable x64 ZIP, a disposable copy of the installed distribution, and the released WinKey Patcher v1.0.0. The verified hostfxr, hostpolicy, and CoreCLR came from .NET runtime commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`. [ShareX distribution](https://github.com/ShareX/ShareX/releases/tag/v22.5.0) · [WinKey Patcher distribution](https://github.com/lucasvhol/sharex-winkey-patcher/releases/tag/v1.0.0)
 
-## Verified
+## Results
 
-| Check | Result |
+| Check | Observed result |
 | --- | --- |
-| Build, shortcut state, configuration | Passed diagnostic compilation and automated checks for held and repeated keys, unrelated input, modifier order, configuration parsing, and rejection of unknown layouts. |
-| Compatibility classification | Recognized stock and observed WinKey-patched pairs. Rejected both mixed pairs. Recognized the restored stock pair. |
-| Host attachment and shutdown | Stock accepted native Win + Alt + K. The observed patched layout accepted native Win + Alt + K and the opt-in low-level hook in separate runs. A custom native chord also attached. The closing traces confirmed disposal on the UI thread. Registration was tested with no intentional hotkey delivery. |
-| Core Audio discovery | Both default roles resolved to the same capture endpoint. It reported unmuted and hardware flags `0x7`. Read-only fresh-process measurements for COM activation and state read ranged from 20.5 to 27.2 ms, excluding process launch. |
+| Runtime property and dependency resolution | The copied apphost loaded an absolute hook path from runtimeconfig under .NET 11.0.0 with an unrelated working directory. The hook resolved the managed ShareX entry assembly and `Avalonia.Base.dll`. |
+| Runtime failure behavior | A relative DLL filename, missing module, or uncaught startup-hook exception aborted the probe host with `0xE0434352`. The runtime invoked a duplicate path twice. The production module recorded exactly one load, readiness, and disposal event with a duplicate registration. |
+| Direct launch and controlled restart | The official portable apphost attached and disposed through direct launch. Applying and restoring while the disposable WinKey fixture was running closed ShareX gracefully and restarted the same executable with the original portable and multi-instance flags. The restored host ran without the microphone hook. |
+| Independent patch order | Both install orders and both restore orders passed with the released WinKey executable. Reapply preserved the runtime configuration and WinKey backups. The released WinKey binaries matched the already catalogued assembly pair. |
+| Integrity and recovery | Passed byte-exact restore, preservation of unrelated hooks and AppContext values, recovery on both sides of runtime replacement, simulated reinstall with stale metadata, and missing-payload recovery. The patcher rejected an unsupported assembly, and an already-registered hook declined to attach while the modified fixture still completed startup. |
+| Phase 0 migration | A Windows shortcut fixture verified legacy shortcut, endpoint role, registration route, sound and notification migration, preservation of edited hotkeys and unrelated shortcuts, rollback after a locked shortcut, and safe reapply. |
+| Module UI | The host smoke passed Tools → System → Microphone, read-only status, persisted Compact/Detailed/Off feedback, tray status with automatic feedback off, themed overlays, hotkey editing, and registration after closing the editor. |
+| Native input and audio | Synthetic activation of a custom registered native chord on the WinKey-patched host changed the endpoint from unmuted to muted and then back. Both roles resolved the same hardware endpoint. Independent Core Audio readback confirmed restoration. |
+| Default chord | Windows reported that Win + Alt + K was already registered in this session. A custom native chord and opt-in hook attachment both passed. |
 
-## Performance
+## Measurements
 
-| Startup marker | Samples | p50 | p95 |
-| --- | ---: | ---: | ---: |
-| Stock ShareX startup marker | 20 | 1,352 ms | 1,848 ms |
-| Module-loaded ShareX startup marker | 20 | 1,340 ms | 1,831 ms |
-| Module hook entry through hotkey readiness | 20 | 1,361 ms | 1,851 ms |
+Twenty additional alternating startup pairs used the same warmed portable profile and no concurrent fixture runs. Launch-to-observed-ready samples include the harness polling interval.
 
-The paired startup series measured fresh ShareX processes on an already warmed host and profile. It used a custom native chord and had feedback disabled. The module marker excludes launcher process startup and hash validation.
+| Marker | Stock median / p95 | Patched median / p95 |
+| --- | ---: | ---: |
+| ShareX startup log | 884 / 897 ms | 879 / 909 ms |
+| Process launch to observed readiness | 937 / 959 ms | 959 / 989 ms |
+| Hook entry to module readiness | — | 913 / 945 ms |
 
-Three exploratory paired idle trials measured roughly 10 seconds after a 3-second settling period. CPU time was 1.33–2.03 s for stock and 1.38–1.42 s with the module. Final paired private-memory deltas were +5.32, −13.27, and +24.40 MiB. Final paired working-set deltas were +7.80, −12.19, and +24.74 MiB. Handle deltas were +3, +8, and +9, and thread deltas were 0, +1, and +1. These short samples do not establish the idle, memory, or leak gates. The launcher had already exited during sampling. The module was running within ShareX.
+Eight alternating pairs used the same portable copy, silent launch, disabled toggle feedback, four seconds to settle, and approximately ten seconds of idle sampling per process. Launch-to-observed-readiness median was 973 ms stock and 998 ms patched. The series had a shared-host outlier in the last pair, when both launches took longer and the module launch overlapped another fixture test.
 
-## Assembly metadata
+- Idle CPU time ranged from 0.00 to 3.88 seconds stock and 0.00 to 2.78 seconds patched. In five pairs, both processes used less than 0.09 seconds of CPU during the interval.
+- Final paired private-memory deltas ranged from −104.77 to +89.36 MiB. Working-set deltas ranged from −45.79 to +35.54 MiB. Handle deltas ranged from −58 to +79 and thread deltas from −3 to +13. The short samples did not establish steady-state memory or resource trends.
+- The authorized native activation and restoration measured 19.114 ms and 12.910 ms from hotkey receipt through mute readback. Two samples do not establish a warm latency percentile.
 
-All listed managed assemblies reported version `22.5.0.0`.
-
-| Assembly | MVID | Managed native header |
-| --- | --- | --- |
-| `ShareX.dll` | `0af9143b-11c9-47c4-9d35-5d7862551f50` | Present in stock and absent in the observed patch |
-| `ShareX.HelpersLib.dll` | `a7dd8e4f-4eed-47f0-b5b6-6bb45c0f91e5` | Present in stock and absent in the observed patch |
-| `ShareX.Avalonia.dll` | `20cc88cd-0b93-4b2d-8406-a9f388365b89` | Present |
-| `ShareX.ScreenRecordingLib.dll` | `13f554b2-8508-4867-b8b5-b528ec4085dd` | Present |
-
-The WinKey rewrite preserved both MVIDs. The launcher uses full file hashes to tell the layouts apart.
+Raw local startup, idle, and host traces are in `artifacts/deployment-paired`, `artifacts/deployment-startup-clean`, and `artifacts/deployment-native-toggle.trace`.
 
 ## Release gates still open
 
-- A dedicated capture test endpoint is needed for write and readback validation, cold and warm toggle latency, repeated toggles, disconnect and reconnect, and shared versus exclusive capture. This session kept the active microphone state intact.
-- The physical-key and live-call matrix is pending, including detection of the Windows call action alongside the module. Native registration alone establishes neither delivery nor exclusivity.
-- The official portable ZIP, released WinKey Patcher executable, both real installer/uninstaller orderings, sign-in integration, and the SDK CI build still need validation. Network access from the shell could not retrieve external release assets. The observed WinKey pair is the only patched layout in the allowlist.
-- Full-length idle runs, continuous typing, toggle stress, and module network/file activity tracing remain pending. Phase 0 establishes startup-hook viability for the tested layouts. Production acceptance remains open.
-
-## UI update
-
-The Windows UI fixture exercises **Tools → System → Microphone**, status reads, repeated changes to the notification preference, the ShareX tray action with automatic notifications off, and **Toggle microphone status** in the native hotkey editor. It verifies that a changed shortcut is saved and actually registered after closing the editor. Compact and detailed overlays were rendered with synthetic mute states and inspected in ShareX's dark and light themes. The test host exposed one monitor. The earlier startup and idle numbers predate the UI update.
+- Verify the setup-created Start menu shortcut and actual Windows sign-in launch using a patched setup installation. The native shortcut was inspected and targets the original executable. Direct launch and native silent restart were tested on disposable copies.
+- Test a protected installation with real elevation, and repeat upgrade and reinstall with the actual ShareX setup program. The automated recovery fixture simulates replacement of runtimeconfig.
+- Test physical key delivery and live calls. Also verify audible sound feedback, distinct communications and multimedia devices, and shared/exclusive capture behavior.
+- Run longer idle, typing, and toggle-stress series to establish the memory, handle, and warm-latency gates. Review the CI run before publishing the versioned package.

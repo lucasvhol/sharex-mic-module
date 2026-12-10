@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Company>ShareX Microphone Module</Company>
+    <Product>ShareX Microphone Patcher</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../shared/*.cs" Link="Deployment/%(Filename)%(Extension)" />
+    <Compile Include="../tools/HostWindows.cs" Link="HostWindows.cs" />
+    <EmbeddedResource Include="../scripts/compatibility.json" LogicalName="compatibility.json" />
+    <EmbeddedResource Include="../scripts/stock-runtimeconfig.json" LogicalName="stock-runtimeconfig.json" />
+    <EmbeddedResource Include="$(ModulePath)" LogicalName="ShareXMic.dll" Condition="'$(ModulePath)' != ''" />
+  </ItemGroup>
+  <Target Name="VerifyModuleResource" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(ModulePath)')" Text="Build the module first and pass its DLL as ModulePath. See scripts/Build.ps1." />
+  </Target>
+</Project>
