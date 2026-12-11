@@ -7,10 +7,10 @@ using System.Text.Json.Nodes;
 
 namespace ShareXMic.Deployment;
 
-internal sealed record ShortcutSettings(int Modifiers, int Key, int Role, bool UseHook, bool Sound, string Feedback);
+internal sealed record ShortcutSettings(int Modifiers, int Key, int Role, bool UseHook, bool Sound, string Feedback, bool StartupNotification = true);
 
 internal sealed record Preferences(string Shortcut = "Win+Alt+K", string Role = "Communications",
-    string Route = "Native", bool Sound = false, string Feedback = "Compact")
+    string Route = "Native", bool Sound = false, string Feedback = "Compact", bool StartupNotification = true)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     internal static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -29,7 +29,8 @@ internal sealed record Preferences(string Shortcut = "Win+Alt+K", string Role = 
             json["Role"]?.GetValue<string>() ?? "Communications",
             json["Route"]?.GetValue<string>() ?? "Native",
             json["Sound"]?.GetValue<bool>() ?? false,
-            ParseFeedback(json["Feedback"]));
+            ParseFeedback(json["Feedback"]),
+            json["StartupNotification"]?.GetValue<bool>() ?? true);
     }
 
     private static string ParseFeedback(JsonNode value)
@@ -71,7 +72,7 @@ internal sealed record Preferences(string Shortcut = "Win+Alt+K", string Role = 
             "NATIVE" => false, "HOOK" => true,
             _ => throw new InvalidDataException("Choose Native or Hook.")
         };
-        return new ShortcutSettings(modifiers, code, role, useHook, Sound, FeedbackName(savedFeedback ?? Feedback));
+        return new ShortcutSettings(modifiers, code, role, useHook, Sound, FeedbackName(savedFeedback ?? Feedback), StartupNotification);
     }
 
     internal static string FeedbackName(string value) => value.Trim().ToUpperInvariant() switch

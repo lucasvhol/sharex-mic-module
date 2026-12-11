@@ -4,15 +4,16 @@ Press **Win + Alt + K** to toggle the default Windows communications microphone 
 
 ## Install or restore
 
-Download and extract the versioned Windows x64 archive. Open PowerShell in the extracted folder and run the command you need. The script verifies the patcher against `SHA256SUMS.txt` before it runs. [Release assets](https://github.com/lucasvhol/sharex-mic-module/releases)
+### From a published release
+
+Download the Windows x64 ZIP from the latest release and extract it. Open PowerShell in the extracted folder. Run these commands to install or update the module. The installer verifies the patcher against `SHA256SUMS.txt`. [Latest release](https://github.com/lucasvhol/sharex-mic-module/releases/latest)
 
 ```powershell
-.\install.ps1
-.\install.ps1 -Check
-.\install.ps1 -Restore
-.\install.ps1 -Gui
-.\install.ps1 -ShareXPath 'D:\Apps\ShareX'
+Unblock-File -LiteralPath .\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 ```
+
+Append `-Check` to inspect the installation, `-Restore` to remove the microphone patch, or `-Gui` to open the graphical installer. Use `-ShareXPath 'D:\Apps\ShareX'` to select a portable installation. If your PowerShell session allows scripts, you can run `.\install.ps1` directly with the same arguments.
 
 You can also run `ShareX.MicPatcher.exe` with the same options. The patcher is portable and includes its own runtime. It requests administrator access when the ShareX directory requires it. When a patch or restore needs to change files, the patcher requests a graceful exit from ShareX and reopens any instance it closed.
 
@@ -20,13 +21,31 @@ After applying, open ShareX through its existing shortcut or `ShareX.exe`. Share
 
 If you used the Phase 0 launcher, applying the patch copies preferences for the matching installation and removes its verified Start menu and startup shortcuts. Use ShareX's own sign-in setting if you had enabled sign-in through the Phase 0 shortcut.
 
+### From a source checkout or a GitHub source ZIP
+
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/11.0), then open PowerShell in the source folder. If you downloaded and trust the source ZIP, unblock these two scripts. The first installer run builds the patcher into `artifacts\local` and later runs reuse it.
+
+```powershell
+Unblock-File -LiteralPath .\install.ps1, .\scripts\Build.ps1
+.\install.ps1 -Check
+.\install.ps1
+```
+
+A check returns exit code 1 when the ShareX installation is supported and the microphone patch is ready to apply. To rebuild after editing the source, run `.\scripts\Build.ps1 -OutputDirectory .\artifacts\local`.
+
+If Windows PowerShell reports that running scripts is disabled, use this command after unblocking the scripts. The execution policy applies to that PowerShell process. Omit `-Check` to apply the patch.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Check
+```
+
 ## Status, notifications, and shortcuts
 
-- **Tools → System → Microphone** reads the endpoint state and offers **Compact**, **Detailed**, or **Off** toggle notifications.
+- **Tools → System → Microphone** is available in both the main window and the ShareX tray menu. It reads the endpoint state and offers **Compact**, **Detailed**, or **Off** toggle notifications. **Show startup notification** separately controls the microphone status card when ShareX opens normally.
 - **ShareX tray menu → Microphone status** checks mute without changing it, including when automatic notifications are off.
-- **Hotkey settings → Toggle microphone status** lets you edit or add shortcuts. Changes take effect when the editor closes. Choose an alternate chord when Windows or another app owns **Win + Alt + K**.
+- **Hotkey settings → Toggle microphone status** lets you edit or add shortcuts. Changes take effect when the editor closes. If Windows reports that a Windows-key shortcut such as **Win + Alt + K** is already registered, the module intercepts that chord while the binding is active.
 
-The module reads `settings.json` from the per-installation directory shown by `-Check`, under `%LOCALAPPDATA%\ShareX\Microphone`. Create `settings.json` there to change the endpoint role, initial shortcut, route, or sound. The following values are the defaults.
+The module reads `settings.json` from the per-installation directory shown by `-Check`, under `%LOCALAPPDATA%\ShareX\Microphone`. Create `settings.json` there to set the endpoint role, initial shortcut, route, sound, or startup notification default. The following values are the defaults.
 
 ```json
 {
@@ -34,11 +53,12 @@ The module reads `settings.json` from the per-installation directory shown by `-
   "Role": "Communications",
   "Route": "Native",
   "Sound": false,
-  "Feedback": "Compact"
+  "Feedback": "Compact",
+  "StartupNotification": true
 }
 ```
 
-Choose `Multimedia` to use the Windows default multimedia capture endpoint. The optional `Hook` route retains the experimental low-level keyboard implementation. The Hotkey settings editor and notification picker save their choices alongside the JSON file and take precedence over its initial values. Restart ShareX after editing the JSON.
+Choose `Multimedia` to use the Windows default multimedia capture endpoint. The default `Native` route falls back to a low-level keyboard hook for Windows-key registration conflicts. Choose `Hook` to use the keyboard hook for all module shortcuts. The Hotkey settings editor and notification picker save their choices alongside the JSON file and take precedence over its initial values. Restart ShareX after editing the JSON.
 
 ## Updates and recovery
 
@@ -46,6 +66,6 @@ After a ShareX update, run `-Check` and reapply when the new build is supported.
 
 The patcher writes `%LOCALAPPDATA%\ShareX\Microphone\patcher.log`. The module records startup and binding errors in `module.log` beside the per-installation preferences.
 
-Build from source with the .NET 11 SDK using `.\scripts\Build.ps1`. The build creates the portable executable, script, versioned ZIP, and SHA-256 manifest under `artifacts\release-0.2.0`.
+Build from source with the .NET 11 SDK using `.\scripts\Build.ps1`. The build creates the portable executable, script, versioned ZIP, and SHA-256 manifest under `artifacts\release-0.3.0`.
 
 [Architecture](docs/architecture.md) · [Validation procedure](docs/validation.md) · [Validation results](docs/results.md)

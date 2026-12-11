@@ -9,13 +9,15 @@ namespace ShareXMic
         private const BindingFlags InternalStatic = BindingFlags.Static | BindingFlags.NonPublic;
         private readonly PropertyInfo mainWindow;
         private readonly IDisposable opened;
+        private readonly ToolMenu tools;
         private readonly Action onStatus;
         private readonly Action<Exception> onError;
 
-        internal TrayStatus(Assembly shareX, Action onStatus, Action<Exception> onError)
+        internal TrayStatus(Assembly shareX, ToolMenu tools, Action onStatus, Action<Exception> onError)
         {
             Type integration = shareX.GetType("ShareX.MainWindowIntegration", true);
             mainWindow = integration.GetProperty("Instance", InternalStatic);
+            this.tools = tools;
             this.onStatus = onStatus;
             this.onError = onError;
             Type menuType = Assembly.Load("Avalonia.Controls").GetType("Avalonia.Controls.ContextMenu", true);
@@ -47,6 +49,7 @@ namespace ShareXMic
                 click.AddEventHandler(item, Delegate.CreateDelegate(click.EventHandlerType, this,
                     typeof(TrayStatus).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)));
                 items.Insert(Math.Max(0, items.Count - 1), item);
+                tools?.AddToTray(host, menu);
             }
             catch (Exception exception) { onError(exception); }
         }

@@ -2,7 +2,11 @@
 
 Validation used Windows 11 Pro build 26300, the official ShareX 22.5.0 portable x64 ZIP, a disposable copy of the installed distribution, and the released WinKey Patcher v1.0.0. The verified hostfxr, hostpolicy, and CoreCLR came from .NET runtime commit `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`. [ShareX distribution](https://github.com/ShareX/ShareX/releases/tag/v22.5.0) · [WinKey Patcher distribution](https://github.com/lucasvhol/sharex-winkey-patcher/releases/tag/v1.0.0)
 
-## Results
+## v0.3.0
+
+On the WinKey-patched ShareX 22.5.0 installation, a physical **Win + Alt + K** keypress displayed the ShareX overlay and muted the microphone. Core Audio readback confirmed the change. UI smoke tests on a disposable WinKey-patched copy covered both Tools menus, startup notifications enabled and disabled, the unavailable microphone icon, and independent toggle and startup preferences. The source installer built a portable package, and the packaged installer applied and restored the patch on a disposable WinKey-patched copy.
+
+## Deployment baseline
 
 | Check | Observed result |
 | --- | --- |

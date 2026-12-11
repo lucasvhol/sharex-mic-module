@@ -30,25 +30,43 @@ namespace ShareXMic
             this.shareX = shareX;
         }
 
-        internal void Show(bool muted, CaptureRole role, bool detailed, bool statusRequest)
+        internal void Show(bool? muted, CaptureRole role, bool detailed, bool statusRequest)
+        {
+            string description = muted.HasValue
+                ? role == CaptureRole.Communications ? "Default communications microphone" : "Default capture microphone"
+                : "Check the default input device";
+            ShowCard(muted, description, detailed, statusRequest ? 3200 : detailed ? 2300 : 1150);
+        }
+
+        internal void ShowStartup(bool? muted, string shortcut)
+        {
+            string description = muted.HasValue
+                ? shortcut == null ? "Microphone shortcut inactive" : "Shortcut " + shortcut
+                : "Check the default input device";
+            ShowCard(muted, description, true, 3200);
+        }
+
+        internal static string StatusText(bool? muted) => muted switch
+        {
+            true => "Microphone muted",
+            false => "Microphone unmuted",
+            null => "Microphone unavailable"
+        };
+
+        private void ShowCard(bool? muted, string description, bool detailed, int visibleMilliseconds)
         {
             bool first = window == null;
             if (first) CreateWindow();
             Set(card, "Opacity", 1.0);
 
-            bool dark = !Convert.ToString(Read(window, "ActualThemeVariant"))
-                .EndsWith("Light", StringComparison.OrdinalIgnoreCase);
-            string status = muted ? "Microphone muted" : "Microphone unmuted";
-            Set(icon, "Icon", IconName(muted ? "MicrophoneOff" : "Microphone"));
-            Set(icon, "Foreground", Brush(muted ? (dark ? "#FF9C9C" : "#A52838") :
-                (dark ? "#83E9B8" : "#087453")));
+            bool dark = IsDark(window);
+            UpdateStatusIcon(icon, window, muted);
             Set(card, "Background", Brush(dark ? "#242629" : "#FAFAFC"));
             Set(card, "BorderBrush", Brush(dark ? "#53565F" : "#B7BBC4"));
             Set(title, "Foreground", Brush(dark ? "#F7F7FA" : "#202128"));
             Set(subtitle, "Foreground", Brush(dark ? "#BFC3CA" : "#545B67"));
-            Set(title, "Text", status);
-            Set(subtitle, "Text", role == CaptureRole.Communications ?
-                "Default communications microphone" : "Default capture microphone");
+            Set(title, "Text", StatusText(muted));
+            Set(subtitle, "Text", description);
             Set(details, "IsVisible", detailed);
             SetEnum(row, "HorizontalAlignment", detailed ? "Left" : "Center");
             Set(window, "Width", detailed ? 272.0 : 54.0);
@@ -66,7 +84,7 @@ namespace ShareXMic
                     SetWindowLongPtr(hwnd, -20, new IntPtr(style | 0x08000020)); // NOACTIVATE | TRANSPARENT
                 }
             }
-            ResetTimer(statusRequest ? 3200 : detailed ? 2300 : 1150);
+            ResetTimer(visibleMilliseconds);
         }
 
         private void CreateWindow()
@@ -120,7 +138,23 @@ namespace ShareXMic
             Set(window, "Content", card);
         }
 
-        private object CreateIcon(string name, double size)
+        private static bool IsDark(object owner) => !Convert.ToString(Read(owner, "ActualThemeVariant"))
+            .EndsWith("Light", StringComparison.OrdinalIgnoreCase);
+
+        internal void UpdateStatusIcon(object control, object owner, bool? muted)
+        {
+            bool dark = IsDark(owner);
+            string color = muted switch
+            {
+                true => dark ? "#FF9C9C" : "#A52838",
+                false => dark ? "#83E9B8" : "#087453",
+                null => dark ? "#FFC879" : "#875300"
+            };
+            Set(control, "Icon", IconName(muted == false ? "Microphone" : "MicrophoneOff"));
+            Set(control, "Foreground", Brush(color));
+        }
+
+        internal object CreateIcon(string name, double size)
         {
             object control = Activator.CreateInstance(iconType);
             Set(control, "Icon", IconName(name));

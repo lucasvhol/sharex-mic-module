@@ -1,14 +1,15 @@
 [CmdletBinding()]
 param(
     [string]$DotNet = 'dotnet',
-    [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$Version = '0.2.0',
-    [string]$NuGetSource
+    [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$Version = '0.3.0',
+    [string]$NuGetSource,
+    [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'artifacts'
 $module = Join-Path $out 'module'
-$release = Join-Path $out "release-$Version"
+$release = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $out "release-$Version" }
 $null = New-Item -ItemType Directory -Force -Path $out, $module, $release
 
 & $DotNet build "$root\src\ShareXMic.csproj" -c Release -o $module "-p:Version=$Version"

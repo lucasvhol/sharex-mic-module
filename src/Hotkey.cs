@@ -60,7 +60,9 @@ namespace ShareXMic
         private const int HotkeyId = 1;
         private const int HotkeyMessage = 0x0312;
         private const int HookMessage = 0x8000 + 12;
+        private const int WinModifier = 0x0008;
         private const int NoRepeat = 0x4000;
+        private const int HotkeyAlreadyRegistered = 1409;
         private const int LowLevelKeyboard = 13;
         private readonly Action<long> receive;
         private readonly ChordState chord;
@@ -74,18 +76,20 @@ namespace ShareXMic
             CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); // HWND_MESSAGE
             try
             {
-                if (intercept)
-                {
-                    chord = new ChordState(key, modifiers, k => GetAsyncKeyState(k) < 0);
-                    callback = OnKeyboard;
-                    hook = SetWindowsHookEx(LowLevelKeyboard, callback, GetModuleHandle(null), 0);
-                    if (hook == IntPtr.Zero) throw new Win32Exception();
-                }
-                else
+                if (!intercept)
                 {
                     registered = RegisterHotKey(Handle, HotkeyId, modifiers | NoRepeat, key);
-                    if (!registered) throw new Win32Exception();
+                    if (registered) return;
+
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != HotkeyAlreadyRegistered || (modifiers & WinModifier) == 0)
+                        throw new Win32Exception(error);
                 }
+
+                chord = new ChordState(key, modifiers, k => GetAsyncKeyState(k) < 0);
+                callback = OnKeyboard;
+                hook = SetWindowsHookEx(LowLevelKeyboard, callback, GetModuleHandle(null), 0);
+                if (hook == IntPtr.Zero) throw new Win32Exception();
             }
             catch
             {

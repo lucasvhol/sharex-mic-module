@@ -10,21 +10,28 @@ namespace ShareXMic
         private readonly Action<Action<bool?, string>> readStatus;
         private readonly Func<FeedbackMode> getFeedback;
         private readonly Action<FeedbackMode> setFeedback;
+        private readonly Func<bool> getStartupNotification;
+        private readonly Action<bool> setStartupNotification;
         private readonly Action<Exception> onError;
         private object window;
         private object status;
+        private object statusIcon;
+        private object startupNotification;
         private object feedback;
         private object settingHint;
         private bool updating;
 
         internal MicrophoneTool(MicOverlay ui, CaptureRole role, Action<Action<bool?, string>> readStatus,
-            Func<FeedbackMode> getFeedback, Action<FeedbackMode> setFeedback, Action<Exception> onError)
+            Func<FeedbackMode> getFeedback, Action<FeedbackMode> setFeedback,
+            Func<bool> getStartupNotification, Action<bool> setStartupNotification, Action<Exception> onError)
         {
             this.ui = ui;
             this.role = role;
             this.readStatus = readStatus;
             this.getFeedback = getFeedback;
             this.setFeedback = setFeedback;
+            this.getStartupNotification = getStartupNotification;
+            this.setStartupNotification = setStartupNotification;
             this.onError = onError;
         }
 
@@ -53,7 +60,14 @@ namespace ShareXMic
             MicOverlay.Set(column, "Spacing", 10.0);
             status = Text("Checking microphone…", 18);
             MicOverlay.SetEnum(status, "FontWeight", "SemiBold");
-            MicOverlay.Children(column).Add(status);
+            object header = ui.Control("StackPanel");
+            MicOverlay.SetEnum(header, "Orientation", "Horizontal");
+            MicOverlay.Set(header, "Spacing", 9.0);
+            statusIcon = ui.CreateIcon("Microphone", 20.0);
+            MicOverlay.SetEnum(statusIcon, "VerticalAlignment", "Center");
+            MicOverlay.Children(header).Add(statusIcon);
+            MicOverlay.Children(header).Add(status);
+            MicOverlay.Children(column).Add(header);
             MicOverlay.Children(column).Add(Text(role == CaptureRole.Communications ?
                 "Default communications microphone" : "Default capture microphone", 13));
 
@@ -72,6 +86,11 @@ namespace ShareXMic
             settingHint = Text("", 12);
             MicOverlay.Children(column).Add(settingHint);
             UpdateHint(getFeedback());
+            startupNotification = ui.Control("CheckBox");
+            MicOverlay.Set(startupNotification, "Content", "Show startup notification");
+            MicOverlay.Set(startupNotification, "IsChecked", getStartupNotification());
+            AddEvent(startupNotification, "IsCheckedChanged", "OnStartupNotificationChanged");
+            MicOverlay.Children(column).Add(startupNotification);
             MicOverlay.Set(window, "Content", column);
         }
 
@@ -98,18 +117,34 @@ namespace ShareXMic
             readStatus((muted, error) =>
             {
                 if (!ReferenceEquals(current, window)) return;
-                if (!muted.HasValue)
-                {
-                    MicOverlay.Set(status, "Text", "Microphone unavailable");
-                    return;
-                }
-                UpdateStatus(muted.Value);
+                UpdateStatus(muted);
             });
         }
 
-        internal void UpdateStatus(bool muted)
+        internal void UpdateStatus(bool? muted)
         {
-            if (status != null) MicOverlay.Set(status, "Text", muted ? "Muted" : "Unmuted");
+            if (status == null) return;
+            MicOverlay.Set(status, "Text", muted switch
+            {
+                true => "Muted",
+                false => "Unmuted",
+                null => "Microphone unavailable"
+            });
+            ui.UpdateStatusIcon(statusIcon, window, muted);
+        }
+
+        private void OnStartupNotificationChanged(object sender, EventArgs args)
+        {
+            if (updating) return;
+            try { setStartupNotification(MicOverlay.Read(startupNotification, "IsChecked") is true); }
+            catch (Exception exception)
+            {
+                onError(exception);
+                updating = true;
+                try { MicOverlay.Set(startupNotification, "IsChecked", getStartupNotification()); }
+                finally { updating = false; }
+                MicOverlay.Set(settingHint, "Text", "Could not save the startup notification setting.");
+            }
         }
 
         private void OnFeedbackChanged(object sender, EventArgs args)
@@ -147,7 +182,7 @@ namespace ShareXMic
 
         private void OnClosed(object sender, EventArgs args)
         {
-            window = status = feedback = settingHint = null;
+            window = status = statusIcon = feedback = settingHint = startupNotification = null;
         }
 
         public void Dispose()

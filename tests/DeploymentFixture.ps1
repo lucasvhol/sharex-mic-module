@@ -23,7 +23,7 @@ function Set-FixturePreferences([string]$ShareXDirectory, [string]$Shortcut, [st
     @{ Shortcut = $Shortcut; Route = $Route; Feedback = 'Off'; Role = 'Communications'; Sound = $false } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'settings.json') -Encoding UTF8
     $null = New-Item -Path (Join-Path $directory 'trace.enabled') -ItemType File -Force
-    foreach ($name in 'trace.csv', 'settings.json.feedback', 'settings.json.hotkeys') {
+    foreach ($name in 'trace.csv', 'settings.json.feedback', 'settings.json.hotkeys', 'settings.json.startup') {
         $file = Join-Path $directory $name
         if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
     }

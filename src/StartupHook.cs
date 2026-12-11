@@ -66,6 +66,12 @@ internal static class StartupHook
             }
             catch (Exception exception) { Report(log, null, "settings_error", exception); }
         }
+        string startupNotification = Path.ChangeExtension(feedback, "startup");
+        if (File.Exists(startupNotification))
+        {
+            try { settings = settings with { StartupNotification = bool.Parse(File.ReadAllText(startupNotification)) }; }
+            catch (Exception exception) { Report(log, null, "settings_error", exception); }
+        }
         if (File.Exists(feedback))
         {
             try { return settings.Resolve(File.ReadAllText(feedback)); }
@@ -106,7 +112,9 @@ namespace ShareXMic
         private readonly bool sound;
         private readonly string feedbackPath;
         private FeedbackMode feedback;
-        private readonly bool showReady;
+        private readonly bool interactive;
+        private bool startupNotification;
+        private bool starting = true;
         private readonly Queue<Request> pending = new Queue<Request>();
         private readonly long startup;
 
@@ -153,7 +161,8 @@ namespace ShareXMic
             intercept = options.UseHook;
             sound = options.Sound;
             feedback = Enum.Parse<FeedbackMode>(options.Feedback);
-            showReady = feedback != FeedbackMode.Off && interactive;
+            startupNotification = options.StartupNotification;
+            this.interactive = interactive;
         }
 
         internal void WaitForShareX()
@@ -212,11 +221,10 @@ namespace ShareXMic
             }
             catch (Exception exception)
             {
-                string message = exception.GetBaseException().Message;
-                StartupHook.Report(log, trace, "binding_error", exception);
-                Notify("Microphone shortcut unavailable. " + message);
+                ShortcutError(exception);
                 DisposeBinding();
             }
+            finally { starting = false; }
         }
 
         private void AttachMenus()
@@ -228,14 +236,14 @@ namespace ShareXMic
             catch (Exception exception) { MenuError(exception); }
             try
             {
-                trayStatus = new TrayStatus(shareX, () => ReadStatus(ShowStatus), MenuError);
+                trayStatus = new TrayStatus(shareX, toolMenu, () => ReadStatus(ShowStatus), MenuError);
             }
             catch (Exception exception) { MenuError(exception); }
         }
 
         private void MenuError(Exception exception)
         {
-            Trace(trace, "menu_error", exception.GetBaseException().Message);
+            StartupHook.Report(log, trace, "menu_error", exception);
         }
 
         private void OpenTool()
@@ -244,7 +252,8 @@ namespace ShareXMic
             {
                 if (microphoneTool == null)
                     microphoneTool = new MicrophoneTool(GetOverlay(), role, ReadStatus, () => feedback, SaveFeedback,
-                        exception => Trace(trace, "settings_error", exception.GetBaseException().Message));
+                        () => startupNotification, SaveStartupNotification,
+                        exception => StartupHook.Report(log, trace, "settings_error", exception));
                 microphoneTool.Open();
             }
             catch (Exception exception)
@@ -265,6 +274,12 @@ namespace ShareXMic
             WritePreference(feedbackPath, choice.ToString());
             feedback = choice;
             if (overlay != null) overlay.Dispose();
+        }
+
+        private void SaveStartupNotification(bool enabled)
+        {
+            WritePreference(Path.ChangeExtension(feedbackPath, "startup"), enabled.ToString());
+            startupNotification = enabled;
         }
 
         internal static void WritePreference(string path, string value)
@@ -307,7 +322,12 @@ namespace ShareXMic
             Measure("ready", startup);
             string caption = hotkeyEditor == null ? (hotkey == null ? null : DefaultChord()) :
                 hotkeyEditor.ActiveShortcut;
-            if (showReady && caption != null) NotifyReady(caption);
+            if (startupNotification && interactive)
+                ReadStatus((muted, error) =>
+                {
+                    try { GetOverlay().ShowStartup(muted, caption); }
+                    catch (Exception exception) { StartupHook.Report(log, trace, "overlay_error", exception); }
+                });
         }
 
         private void RefreshShortcuts()
@@ -325,7 +345,7 @@ namespace ShareXMic
         {
             string message = exception.GetBaseException().Message;
             StartupHook.Report(log, trace, "binding_error", exception);
-            Notify("Microphone shortcut unavailable. " + message);
+            if (!starting) Notify("Microphone shortcut unavailable. " + message);
         }
 
         private Hotkey RegisterShortcut(int chordModifiers, int chordKey)
@@ -350,15 +370,6 @@ namespace ShareXMic
             return string.Join(" + ", keys);
         }
 
-        private void NotifyReady(string caption)
-        {
-            try
-            {
-                toast.Invoke(null, new object[] { "Shortcut ready: " + caption,
-                    "ShareX Microphone", 2500 });
-            }
-            catch (Exception exception) { Trace(trace, "feedback_error", exception.GetBaseException().Message); }
-        }
 
         private bool HasShareXAssignment(int chordModifiers, int chordKey)
         {
@@ -446,10 +457,14 @@ namespace ShareXMic
                     string error = exception.Message;
                     if (request.Status == null)
                     {
-                        PostFeedback(() => Notify("Microphone state could not be verified. " + error));
-                        Trace(trace, "toggle_error", error);
+                        StartupHook.Report(log, trace, "toggle_error", exception);
+                        PostFeedback(() => ShowFeedback(null, true, true));
                     }
-                    else PostFeedback(() => request.Status(null, error));
+                    else
+                    {
+                        StartupHook.Report(log, trace, "status_error", exception);
+                        PostFeedback(() => request.Status(null, error));
+                    }
                     continue;
                 }
 
@@ -488,18 +503,17 @@ namespace ShareXMic
 
         private void ShowStatus(bool? muted, string error)
         {
-            if (muted.HasValue) ShowFeedback(muted.Value, true, true);
-            else Notify("Microphone state could not be read. " + error);
+            ShowFeedback(muted, true, true);
         }
 
-        private void ShowFeedback(bool muted, bool detailed, bool statusRequest)
+        private void ShowFeedback(bool? muted, bool detailed, bool statusRequest)
         {
             try { GetOverlay().Show(muted, role, detailed, statusRequest); }
             catch (Exception exception)
             {
                 Trace(trace, "overlay_error", exception.GetBaseException().Message);
                 if (overlay != null) overlay.Dispose();
-                Notify(muted ? "Microphone muted" : "Microphone unmuted");
+                Notify(MicOverlay.StatusText(muted));
             }
         }
 

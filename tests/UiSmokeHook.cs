@@ -37,7 +37,12 @@ internal static class StartupHook
                 dispatcher = type.GetProperty("UIThread").GetValue(null, null);
                 background = priorities.GetField("Background").GetValue(null);
                 post = type.GetMethod("Post", new[] { typeof(Action), priorities });
-                Next(Phase1);
+                Next(() =>
+                {
+                    var timer = Assembly.Load("Avalonia.Base").GetType("Avalonia.Threading.DispatcherTimer");
+                    timer.GetMethod("RunOnce", new[] { typeof(Action), typeof(TimeSpan), background.GetType() })
+                        .Invoke(null, new object[] { (Action)(() => Next(Phase1)), TimeSpan.FromMilliseconds(600), background });
+                });
             }
             catch (Exception error) { Log("error " + error); }
         }, TaskScheduler.Default);
@@ -45,15 +50,32 @@ internal static class StartupHook
 
     private static void Phase1()
     {
+        bool expectStartup = bool.Parse(Environment.GetEnvironmentVariable("SHAREX_MIC_UI_STARTUP"));
+        object lifetime = Get(CurrentApplication(), "ApplicationLifetime");
+        object startup = Items(Get(lifetime, "Windows")).FirstOrDefault(x => Equals(Get(x, "Title"), "ShareX Microphone"));
+        Require((startup != null) == expectStartup, "Startup notification visibility did not match its setting.");
+        if (startup != null)
+        {
+            IList row = (IList)Get(Get(Get(startup, "Content"), "Child"), "Children");
+            IList details = (IList)Get(row[1], "Children");
+            string title = (string)Get(details[0], "Text");
+            Require(title == "Microphone muted" || title == "Microphone unmuted", "Startup did not read the microphone state.");
+            Require(((string)Get(details[1], "Text")).Contains("Win + Alt + K"), "Reserved shortcut was missing at startup.");
+            Require(Equals(Get(row[0], "Icon"), MicrophoneIcon(title == "Microphone muted" ? "MicrophoneOff" : "Microphone")),
+                "Startup used the wrong microphone icon.");
+            Render(startup, "startup-notification.png");
+        }
+        Log("startup notification setting verified");
         Type integration = shareX.GetType("ShareX.MainWindowIntegration");
         object main = integration.GetProperty("Instance", All).GetValue(null, null);
         object button = Items(Get(Get(main, "NavigationPanel"), "Children")).First(x =>
             Get(x, "Tag") != null && string.Equals(Get(Get(x, "Tag"), "Header") as string, "Tools"));
-        var create = (Delegate)Get(Get(button, "Tag"), "CreateCategories");
-        object system = Items(create.DynamicInvoke()).First(x => Equals(Get(x, "Header"), "System"));
-        object entry = Items(Get(system, "Entries")).First(x => Equals(Get(x, "Id"), "ShareXMic.Tool"));
-        ((Delegate)Get(entry, "ExecuteAsync")).DynamicInvoke();
-        Log("tools entry opened");
+        main.GetType().GetMethod("ShowAndActivate").Invoke(main, null);
+        RaiseMenuEvent(button, "ClickEvent");
+        object flyout = Get(main, "_activeGridMenu");
+        Require(flyout != null, "The main-window Tools menu did not open.");
+        RaiseMenuEvent(MicrophoneButton(Get(flyout, "Content"), "Main-window"), "ClickEvent");
+        Log("main-window Tools entry opened");
         var timer = Assembly.Load("Avalonia.Base").GetType("Avalonia.Threading.DispatcherTimer");
         var method = timer.GetMethod("RunOnce", new[] { typeof(Action), typeof(TimeSpan), background.GetType() });
         method.Invoke(null, new object[] { (Action)(() => Next(Phase2)), TimeSpan.FromMilliseconds(600), background });
@@ -63,7 +85,8 @@ internal static class StartupHook
     {
         tool = Window("Microphone");
         IList fields = (IList)Get(Get(tool, "Content"), "Children");
-        status = (string)Get(fields[0], "Text");
+        IList header = (IList)Get(fields[0], "Children");
+        status = (string)Get(header[1], "Text");
         Require(status == "Muted" || status == "Unmuted", "Tool status was " + status);
         Set(fields[4], "SelectedIndex", 1);
         Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Detailed", "Feedback did not save.");
@@ -72,7 +95,15 @@ internal static class StartupHook
         Render(tool, "microphone-tool.png");
         Set(fields[4], "SelectedIndex", 2);
         Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Off", "Quiet mode did not save.");
-        Log("read-only status and saved preference");
+        Require(Equals(Get(header[0], "Icon"), MicrophoneIcon(status == "Muted" ? "MicrophoneOff" : "Microphone")),
+            "The Microphone settings window did not show the active device state icon.");
+        bool startupEnabled = (bool)Get(fields[6], "IsChecked");
+        Set(fields[6], "IsChecked", !startupEnabled);
+        Require(bool.Parse(File.ReadAllText(Path.Combine(preferences, "settings.json.startup"))) == !startupEnabled,
+            "Startup notification preference did not save.");
+        Require(File.ReadAllText(Path.Combine(preferences, "settings.json.feedback")) == "Off",
+            "The startup notification changed the toggle notification setting.");
+        Log("read-only status and independent notification preferences saved");
 
         var type = module.GetType("ShareXMic.MicOverlay");
         overlay = Activator.CreateInstance(type, All, null, new object[] { shareX }, null);
@@ -109,6 +140,16 @@ internal static class StartupHook
     {
         Render(Get(overlay, "window"), "detailed-light-muted.png");
         Set(CurrentApplication(), "RequestedThemeVariant", previousTheme);
+        overlay.GetType().GetMethod("ShowStartup", All).Invoke(overlay, new object[] { null, "Win + Alt + K" });
+        Require(Equals(Get(Get(overlay, "title"), "Text"), "Microphone unavailable"), "The missing-device status was not shown.");
+        Require(Equals(Get(Get(overlay, "icon"), "Icon"), MicrophoneIcon("MicrophoneOff")),
+            "An unavailable microphone did not get a crossed-out microphone icon.");
+        Next(FinishUnavailablePreview);
+    }
+
+    private static void FinishUnavailablePreview()
+    {
+        Render(Get(overlay, "window"), "startup-unavailable.png");
         ((IDisposable)overlay).Dispose();
         tool.GetType().GetMethod("Close", Type.EmptyTypes).Invoke(tool, null);
         Log("compact and detailed overlay rendered");
@@ -164,24 +205,69 @@ internal static class StartupHook
             ((string)Get(x, "HotkeyText")).Contains("F10")), "Saved shortcut was not shown on reopening.");
         editor.GetType().GetMethod("Close", Type.EmptyTypes).Invoke(editor, null);
         Type integration = shareX.GetType("ShareX.MainWindowIntegration");
-        object tray = integration.GetProperty("TrayIconService", All).GetValue(null, null);
-        ((Delegate)Get(tray, "RightButtonUp")).DynamicInvoke();
-        Next(Phase8);
+        OpenTrayMenu();
+        Next(CheckTrayTools);
     }
 
-    private static void Phase8()
+    private static void OpenTrayMenu()
+    {
+        Type integration = shareX.GetType("ShareX.MainWindowIntegration");
+        object tray = integration.GetProperty("TrayIconService", All).GetValue(null, null);
+        ((Delegate)Get(tray, "RightButtonUp")).DynamicInvoke();
+    }
+
+    private static object TrayMenu()
     {
         Type integration = shareX.GetType("ShareX.MainWindowIntegration");
         object main = integration.GetProperty("Instance", All).GetValue(null, null);
         object trayMenu = Get(main, "_activeContextMenu");
         Require(trayMenu != null, "ShareX did not open its tray menu.");
+        return trayMenu;
+    }
+
+    private static void CheckTrayTools()
+    {
+        object tools = Items(Get(TrayMenu(), "Items")).First(x => Equals(Get(Get(x, "Tag"), "Header"), "Tools"));
+        RaiseMenuEvent(tools, "SubmenuOpenedEvent");
+        object grid = Get(Items(Get(tools, "Items")).Single(), "Header");
+        RaiseMenuEvent(MicrophoneButton(grid, "Tray"), "ClickEvent");
+        Next(() =>
+        {
+            object picker = Window("Microphone");
+            picker.GetType().GetMethod("Close", Type.EmptyTypes).Invoke(picker, null);
+            Log("tray Tools entry opened");
+            OpenTrayMenu();
+            Next(CheckTrayStatus);
+        });
+    }
+
+    private static object MicrophoneButton(object grid, string menu)
+    {
+        object panel = Items(Get(grid, "Children")).Last();
+        object button = Items(Get(panel, "Children"))
+            .Where(x => x.GetType().Name == "UniformGrid")
+            .SelectMany(x => Items(Get(x, "Children")))
+            .FirstOrDefault(x => Items(Get(Get(x, "Content"), "Children"))
+                .Any(label => label.GetType().Name == "TextBlock" && Equals(Get(label, "Text"), "Microphone")));
+        Require(button != null, menu + " Tools does not show the Microphone tile.");
+        return button;
+    }
+
+    private static void RaiseMenuEvent(object control, string name)
+    {
+        object routedEvent = control.GetType().GetField(name, All | BindingFlags.FlattenHierarchy).GetValue(null);
+        Type argsType = (Type)Get(routedEvent, "EventArgsType");
+        object args = Activator.CreateInstance(argsType, routedEvent, control);
+        control.GetType().GetMethod("RaiseEvent").Invoke(control, new[] { args });
+    }
+
+    private static void CheckTrayStatus()
+    {
+        object trayMenu = TrayMenu();
         object statusItem = Items(Get(trayMenu, "Items")).FirstOrDefault(x => Equals(Get(x, "Tag"), "ShareXMic.Status"));
         Require(statusItem != null, "Tray status action was missing.");
         Log("tray status entry present");
-        object click = statusItem.GetType().GetField("ClickEvent", All | BindingFlags.FlattenHierarchy).GetValue(null);
-        Type argsType = (Type)Get(click, "EventArgsType");
-        object args = Activator.CreateInstance(argsType, click, statusItem);
-        statusItem.GetType().GetMethod("RaiseEvent").Invoke(statusItem, new[] { args });
+        RaiseMenuEvent(statusItem, "ClickEvent");
         var timer = Assembly.Load("Avalonia.Base").GetType("Avalonia.Threading.DispatcherTimer");
         timer.GetMethod("RunOnce", new[] { typeof(Action), typeof(TimeSpan), background.GetType() })
             .Invoke(null, new object[] { (Action)(() => Next(Phase9)), TimeSpan.FromMilliseconds(600), background });
@@ -203,6 +289,11 @@ internal static class StartupHook
     {
         object life = Get(CurrentApplication(), "ApplicationLifetime");
         return Items(Get(life, "Windows")).First(x => Equals(Get(x, "Title"), title));
+    }
+
+    private static string MicrophoneIcon(string name)
+    {
+        return (string)Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons").GetField(name).GetRawConstantValue();
     }
 
     private static object CurrentApplication()

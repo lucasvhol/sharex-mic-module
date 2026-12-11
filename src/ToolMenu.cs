@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Reflection;
 
 namespace ShareXMic
@@ -9,6 +10,9 @@ namespace ShareXMic
     internal sealed class ToolMenu : IDisposable
     {
         private const BindingFlags InternalStatic = BindingFlags.Static | BindingFlags.NonPublic;
+        private const BindingFlags InternalInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        private readonly MethodInfo categoryParent;
+        private readonly MethodInfo buildMenuControls;
         private readonly IList buttons;
         private readonly INotifyCollectionChanged changes;
         private readonly Dictionary<object, object> originalTags = new Dictionary<object, object>();
@@ -20,6 +24,7 @@ namespace ShareXMic
         {
             this.onError = onError;
             Type builder = shareX.GetType("ShareX.MainMenuBuilder", true);
+            categoryParent = builder.GetMethod("CategoryParent", InternalStatic);
             MethodInfo toolFactory = builder.GetMethod("Tool", InternalStatic, null,
                 new[] { typeof(string), typeof(string), typeof(string), typeof(Action), typeof(string) }, null);
             Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
@@ -29,6 +34,7 @@ namespace ShareXMic
 
             Type integration = shareX.GetType("ShareX.MainWindowIntegration", true);
             object main = integration.GetProperty("Instance", InternalStatic).GetValue(null, null);
+            buildMenuControls = main.GetType().GetMethod("BuildMenuControls", InternalInstance);
             buttons = MicOverlay.Children(MicOverlay.Read(main, "NavigationPanel"));
             foreach (object button in buttons) AddToTools(button);
             changes = (INotifyCollectionChanged)buttons;
@@ -57,19 +63,46 @@ namespace ShareXMic
         {
             if (originalTags.ContainsKey(button)) return;
             object section = MicOverlay.Read(button, "Tag");
-            if (section == null || !Equals(MicOverlay.Read(section, "Icon"), toolsIcon)) return;
-            object original = MicOverlay.Read(section, "CreateCategories");
-            if (original == null) return;
+            object categories = MicrophoneCategories(section);
+            if (categories == null) return;
 
-            Type delegateType = original.GetType();
-            Type categoryType = delegateType.GetGenericArguments()[0].GetGenericArguments()[0];
-            MethodInfo wrap = typeof(ToolMenu).GetMethod("WithMicrophone", BindingFlags.Instance | BindingFlags.NonPublic)
-                .MakeGenericMethod(categoryType);
-            object categories = wrap.Invoke(this, new[] { original });
             var replacement = Activator.CreateInstance(section.GetType(), MicOverlay.Read(section, "Header"),
                 toolsIcon, MicOverlay.Read(section, "CreateChildren"), MicOverlay.Read(section, "IsVisible"), categories);
             MicOverlay.Set(button, "Tag", replacement);
             originalTags.Add(button, section);
+        }
+
+        internal void AddToTray(object host, object menu)
+        {
+            var items = (IList)MicOverlay.Read(menu, "Items");
+            for (int index = 0; index < items.Count; index++)
+            {
+                object entry = MicOverlay.Read(items[index], "Tag");
+                object categories = MicrophoneCategories(entry);
+                if (categories == null) continue;
+
+                // The tray submenu captures its category factory when ShareX builds the menu item.
+                object replacement = categoryParent.Invoke(null, new[] { MicOverlay.Read(entry, "Header"),
+                    toolsIcon, categories, MicOverlay.Read(entry, "IsVisible") });
+                Array entries = Array.CreateInstance(entry.GetType(), 1);
+                entries.SetValue(replacement, 0);
+                var controls = (IEnumerable)buildMenuControls.Invoke(host, new object[] { entries, menu });
+                items[index] = controls.Cast<object>().Single();
+                return;
+            }
+        }
+
+        private object MicrophoneCategories(object section)
+        {
+            if (section == null || !Equals(MicOverlay.Read(section, "Icon"), toolsIcon)) return null;
+            object original = MicOverlay.Read(section, "CreateCategories");
+            if (original == null) return null;
+
+            Type delegateType = original.GetType();
+            Type categoryType = delegateType.GetGenericArguments()[0].GetGenericArguments()[0];
+            MethodInfo wrap = typeof(ToolMenu).GetMethod("WithMicrophone", InternalInstance)
+                .MakeGenericMethod(categoryType);
+            return wrap.Invoke(this, new[] { original });
         }
 
         private Func<IReadOnlyList<T>> WithMicrophone<T>(Func<IReadOnlyList<T>> getCategories)

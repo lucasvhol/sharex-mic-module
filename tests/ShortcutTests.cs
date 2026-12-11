@@ -1,4 +1,6 @@
 using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using ShareXMic;
 
 internal static class ShortcutTests
@@ -11,6 +13,31 @@ internal static class ShortcutTests
             throw new Exception(string.Format("Unexpected result for VK {0:X2}, up={1}.", key, up));
     }
 
+    private static void TestReservedWindowsChord()
+    {
+        const int winAlt = 9;
+        const int k = 0x4B;
+        bool reserved = RegisterHotKey(IntPtr.Zero, 1, winAlt, k);
+        if (!reserved && Marshal.GetLastWin32Error() != 1409)
+            throw new Win32Exception();
+
+        try
+        {
+            using var hotkey = new Hotkey(k, winAlt, false, _ => { });
+        }
+        finally
+        {
+            if (reserved) UnregisterHotKey(IntPtr.Zero, 1);
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr window, int id, int modifiers, int key);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    [STAThread]
     private static void Main()
     {
         const int k = 0x4B;
@@ -45,6 +72,7 @@ internal static class ShortcutTests
         Expect(heldAtInstall, k, false, false, false);
         Expect(heldAtInstall, k, true, false, false);
         Expect(heldAtInstall, k, false, true, true);
-        Console.WriteLine("Shortcut state tests passed.");
+        TestReservedWindowsChord();
+        Console.WriteLine("Shortcut state and reserved hotkey tests passed.");
     }
 }

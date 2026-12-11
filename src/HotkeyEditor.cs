@@ -76,15 +76,20 @@ namespace ShareXMic
         {
             Release();
             if (disposed || window != null) return;
+            var chords = new HashSet<(int Modifiers, int Key)>();
             foreach (Binding binding in bindings)
             {
                 binding.Registered = binding.Failed = false;
                 if (!AllowedKey(binding.Key) || binding.Modifiers == 0) continue;
                 try
                 {
+                    var chord = (binding.Modifiers, binding.Key);
+                    if (chords.Contains(chord))
+                        throw new InvalidOperationException("This shortcut is already assigned to Toggle microphone status.");
                     Hotkey hotkey = register(binding.Modifiers, binding.Key);
                     if (hotkey == null) continue; // ShareX disabled hotkeys.
                     registered.Add(hotkey);
+                    chords.Add(chord);
                     binding.Registered = true;
                 }
                 catch (Exception exception) { binding.Failed = true; onError(exception); }

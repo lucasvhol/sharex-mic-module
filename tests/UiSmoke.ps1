@@ -1,14 +1,15 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ShareXDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$ShowStartupNotification
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DeploymentFixture.ps1')
 $fixture = Get-MicFixture $ShareXDirectory
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new output directory.' }
 $output = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
-$config = Set-FixturePreferences $fixture 'Ctrl+Shift+F11' 'Native'
+$config = Set-FixturePreferences $fixture 'Win+Alt+K' 'Native'
 $trace = Join-Path $config 'trace.csv'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $hook = Join-Path $output 'UiSmokeHook.dll'
@@ -16,6 +17,9 @@ $hook = Join-Path $output 'UiSmokeHook.dll'
 if ($LASTEXITCODE) { throw 'UI test compilation failed.' }
 
 $start = Get-FixtureStart $fixture
+$start.Arguments = $start.Arguments.Replace(' -silent', '')
+$start.EnvironmentVariables['SHAREX_MIC_UI_STARTUP'] = $ShowStartupNotification.IsPresent.ToString()
+[IO.File]::WriteAllText((Join-Path $config 'settings.json.startup'), $ShowStartupNotification.IsPresent.ToString())
 $runtime = Join-Path $fixture 'ShareX.runtimeconfig.json'
 $original = [IO.File]::ReadAllBytes($runtime)
 $json = Get-Content -LiteralPath $runtime -Raw | ConvertFrom-Json
