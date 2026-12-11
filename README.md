@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" width="112" alt="ShareX logo with a microphone badge" />
+</p>
+
 # ShareX Microphone Module
 
 Press **Win + Alt + K** to toggle the default Windows communications microphone from ShareX. ShareX reads back the endpoint state and can show a notification or play a sound. The module supports the verified **ShareX 22.5.0 x64** setup and portable layouts, including **ShareX WinKey Patcher v1.0.0**.
