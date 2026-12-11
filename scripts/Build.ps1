@@ -26,9 +26,10 @@ $publish = @('publish', "$root\patcher\ShareX.MicPatcher.csproj", '-c', 'Release
     "-p:Version=$Version", "-p:ModulePath=$module\ShareXMic.dll")
 if ($NuGetSource) { $publish += @('--source', $NuGetSource) }
 
-function New-PatcherPackage([string]$Directory, [string]$ArchiveName, [string]$RuntimeOption) {
+function New-PatcherPackage([string]$Directory, [string]$Variant, [string]$RuntimeOption) {
+    $assetName = "ShareX.MicPatcher-win-x64-$Variant"
     & $DotNet @publish $RuntimeOption -o $Directory
-    if ($LASTEXITCODE) { throw "Patcher compilation failed for $ArchiveName." }
+    if ($LASTEXITCODE) { throw "Patcher compilation failed for $Variant." }
 
     Copy-Item -LiteralPath "$root\install.ps1" -Destination $Directory -Force
     $exe = Join-Path $Directory 'ShareX.MicPatcher.exe'
@@ -38,8 +39,9 @@ function New-PatcherPackage([string]$Directory, [string]$ArchiveName, [string]$R
         '{0}  {1}' -f (Get-FileHash -LiteralPath $file).Hash, (Split-Path $file -Leaf)
     }
     $hashes | Set-Content -LiteralPath $checksums -Encoding ASCII
-    Compress-Archive -LiteralPath $exe, $installer, $checksums -DestinationPath (Join-Path $release $ArchiveName) -Force
+    Compress-Archive -LiteralPath $exe, $installer, $checksums -DestinationPath (Join-Path $release "$assetName.zip") -Force
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $release "$assetName.exe") -Force
 }
 
-New-PatcherPackage $release 'ShareX.MicPatcher-win-x64-self-contained.zip' '--self-contained'
-New-PatcherPackage (Join-Path $release 'runtime-required') 'ShareX.MicPatcher-win-x64-runtime-required.zip' '--no-self-contained'
+New-PatcherPackage $release 'self-contained' '--self-contained'
+New-PatcherPackage (Join-Path $release 'runtime-required') 'runtime-required' '--no-self-contained'

@@ -107,16 +107,14 @@ The `-Check`, `-Restore` and `-Gui` modes are mutually exclusive. Without a mode
 <details>
 <summary><strong>Local execution and release packages</strong></summary>
 
-The current source builds two Windows x64 package variants:
+The Windows x64 patcher is available as a standalone EXE or a ZIP.
 
-| Package | Requirement |
-| --- | --- |
-| `ShareX.MicPatcher-win-x64-self-contained.zip` | Includes the patcher's .NET runtime. |
-| `ShareX.MicPatcher-win-x64-runtime-required.zip` | Smaller package; requires the [.NET 11 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/11.0). |
+| Build | EXE | ZIP |
+| --- | --- | --- |
+| Self-contained, with .NET included | [Download EXE](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-self-contained.exe) | [Download ZIP](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-self-contained.zip) |
+| Smaller, requires the [.NET 11 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) | [Download EXE](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-runtime-required.exe) | [Download ZIP](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-runtime-required.zip) |
 
-See the [latest release](https://github.com/lucasvhol/sharex-mic-module/releases/latest) for published assets. Older releases use a versioned self-contained ZIP; the two-package layout begins with the v0.3.1 source build.
-
-Extract the appropriate ZIP and open PowerShell in that folder:
+Run either standalone EXE directly. To use the included PowerShell installer, extract the appropriate ZIP and open PowerShell in that folder.
 
 ```powershell
 Unblock-File -LiteralPath .\install.ps1

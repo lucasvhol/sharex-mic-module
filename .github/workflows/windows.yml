@@ -52,17 +52,24 @@ jobs:
           Expand-Archive -LiteralPath $stock -DestinationPath $fixture
           $release = Join-Path $root "release-$env:PACKAGE_VERSION"
           foreach ($variant in 'self-contained', 'runtime-required') {
-            $archive = Join-Path $release "ShareX.MicPatcher-win-x64-$variant.zip"
+            $assetName = "ShareX.MicPatcher-win-x64-$variant"
+            $archive = Join-Path $release "$assetName.zip"
+            $standalone = Join-Path $release "$assetName.exe"
             $package = Join-Path $root "package-$variant"
             Expand-Archive -LiteralPath $archive -DestinationPath $package
+            if ((Get-FileHash -LiteralPath $standalone).Hash -ne (Get-FileHash -LiteralPath "$package\ShareX.MicPatcher.exe").Hash) {
+              throw "The standalone and packaged executables differ for $variant."
+            }
             & "$package\install.ps1" -Check -ShareXPath $fixture
             if ($LASTEXITCODE -ne 1) { throw "The packaged PowerShell status check failed for $variant." }
+            & $standalone -Check -ShareXPath $fixture
+            if ($LASTEXITCODE -ne 1) { throw "The standalone status check failed for $variant." }
           }
           ./tests/Patcher.Tests.ps1 -StockDirectory $fixture -Patcher "$root\package-self-contained\ShareX.MicPatcher.exe" -WinKeyPatcher $winkey
       - uses: actions/upload-artifact@v4
         with:
           name: ShareX.MicPatcher-${{ steps.version.outputs.value }}-win-x64
-          path: artifacts/release-${{ steps.version.outputs.value }}/*.zip
+          path: artifacts/release-${{ steps.version.outputs.value }}/ShareX.MicPatcher-win-x64-*
           if-no-files-found: error
 
   draft-release:
@@ -82,6 +89,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = (Get-ChildItem release -File -Filter *.zip).FullName
+          $assets = (Get-ChildItem release -File).FullName
           gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes @assets
           if ($LASTEXITCODE) { throw 'Draft release creation failed.' }
