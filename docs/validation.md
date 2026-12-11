@@ -4,7 +4,7 @@ Use disposable ShareX copies under `artifacts`. Record the official distribution
 
 ## Automated checks
 
-- Run `scripts/Build.ps1` to compile, test the shortcut state machine and Phase 0 migration, and package the self-contained executable.
+- Run `scripts/Build.ps1` to compile, test the shortcut state machine and Phase 0 migration, and package both the self-contained and runtime-required executables.
 - Run `tests/Compatibility.Tests.ps1` for the Phase 0 configuration rules. Run `tests/Patcher.Tests.ps1 -StockDirectory <copy> -Patcher <mic-exe> -WinKeyPatcher <winkey-exe>` with the official 22.5.0 portable and WinKey v1.0.0 assets. It verifies both install and restore orders, reapplication, exact and surgical restore, interrupted transactions, reinstall with stale state, missing payload, and unsupported assemblies.
 - Apply the portable patcher to a disposable fixture and run `tests/HostSmoke.ps1 -ShareXDirectory <copy> -Trace <new-file>`. Repeat with `-Route Hook` and, when available, with `-Shortcut Win+Alt+K`. The test launches the apphost directly and asserts one load, attach, and disposal event.
 - Run `tests/UiSmoke.ps1 -ShareXDirectory <copy> -OutputDirectory <new-directory>`. The UI observer covers the Tools and tray actions, notification preferences, themed overlays, and hotkey editing. The observer uses the patched production module.

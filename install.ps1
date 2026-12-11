@@ -33,9 +33,34 @@ try {
         $checksums = Join-Path $temp.FullName 'SHA256SUMS.txt'
         $endpoint = if ($Version) { "download/$Version" } else { 'latest/download' }
         $base = "https://github.com/lucasvhol/sharex-mic-module/releases/$endpoint"
+        $archive = Join-Path $temp.FullName 'ShareX.MicPatcher-win-x64-self-contained.zip'
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS.txt" -OutFile $checksums
-            Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $exe
+            $downloadedArchive = $false
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri "$base/ShareX.MicPatcher-win-x64-self-contained.zip" -OutFile $archive
+                $downloadedArchive = $true
+            }
+            catch {
+                if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+            }
+
+            if ($downloadedArchive) {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+                try {
+                    foreach ($file in $exe, $checksums) {
+                        $entry = $zip.GetEntry((Split-Path $file -Leaf))
+                        if (!$entry) { throw "The release ZIP is missing $(Split-Path $file -Leaf)." }
+                        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $file, $false)
+                    }
+                }
+                finally { $zip.Dispose() }
+            }
+            else {
+                # Earlier releases provided the patcher and manifest as separate assets.
+                Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS.txt" -OutFile $checksums
+                Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $exe
+            }
         }
         catch {
             if ([int]$_.Exception.Response.StatusCode -eq 404) {
@@ -60,7 +85,7 @@ try {
 }
 finally {
     if ($temp) {
-        foreach ($file in $exe, $checksums) {
+        foreach ($file in $exe, $checksums, $archive) {
             if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
         }
         if (!(Get-ChildItem -LiteralPath $temp.FullName -Force)) { Remove-Item -LiteralPath $temp.FullName }

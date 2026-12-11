@@ -10,7 +10,14 @@ Press **Win + Alt + K** to toggle the default Windows communications microphone 
 
 ### From a published release
 
-Download the Windows x64 ZIP from the latest release and extract it. Open PowerShell in the extracted folder. Run these commands to install or update the module. The installer verifies the patcher against `SHA256SUMS.txt`. [Latest release](https://github.com/lucasvhol/sharex-mic-module/releases/latest)
+Choose a Windows x64 ZIP.
+
+| Download | Requirement |
+| --- | --- |
+| [Self-contained ZIP](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-self-contained.zip) | Includes .NET. |
+| [Runtime-required ZIP](https://github.com/lucasvhol/sharex-mic-module/releases/latest/download/ShareX.MicPatcher-win-x64-runtime-required.zip) | Smaller download. Requires the [.NET 11 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/11.0). |
+
+Extract the ZIP and run `ShareX.MicPatcher.exe`, or open PowerShell in the extracted folder and use the installer below. Each ZIP includes `install.ps1` and `SHA256SUMS.txt`. The script verifies the patcher before running it.
 
 ```powershell
 Unblock-File -LiteralPath .\install.ps1
@@ -19,7 +26,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1
 
 Append `-Check` to inspect the installation, `-Restore` to remove the microphone patch, or `-Gui` to open the graphical installer. Use `-ShareXPath 'D:\Apps\ShareX'` to select a portable installation. If your PowerShell session allows scripts, you can run `.\install.ps1` directly with the same arguments.
 
-You can also run `ShareX.MicPatcher.exe` with the same options. The patcher is portable and includes its own runtime. It requests administrator access when the ShareX directory requires it. When a patch or restore needs to change files, the patcher requests a graceful exit from ShareX and reopens any instance it closed.
+The patcher executable accepts the same options and requests administrator access when the ShareX directory requires it. When a patch or restore needs to change files, the patcher requests a graceful exit from ShareX and reopens any instance it closed.
 
 After applying, open ShareX through its existing shortcut or `ShareX.exe`. ShareX's own **Run ShareX when Windows starts** setting controls sign-in startup. Restore removes the microphone hook and retains microphone preferences for reinstallation. You can apply or restore the WinKey patch independently.
 
@@ -70,6 +77,6 @@ After a ShareX update, run `-Check` and reapply when the new build is supported.
 
 The patcher writes `%LOCALAPPDATA%\ShareX\Microphone\patcher.log`. The module records startup and binding errors in `module.log` beside the per-installation preferences.
 
-Build from source with the .NET 11 SDK using `.\scripts\Build.ps1`. The build creates the portable executable, script, versioned ZIP, and SHA-256 manifest under `artifacts\release-0.3.0`.
+Build from source with the .NET 11 SDK using `.\scripts\Build.ps1`. The self-contained and runtime-required ZIPs are created under `artifacts\release-0.3.1`.
 
 [Architecture](docs/architecture.md) · [Validation procedure](docs/validation.md) · [Validation results](docs/results.md)

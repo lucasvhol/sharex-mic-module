@@ -24,7 +24,7 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $version = '0.3.0'
+          $version = '0.3.1'
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') { throw 'Invalid release tag.' }
             $version = $Matches[1]
@@ -50,13 +50,19 @@ jobs:
           if ((Get-FileHash $winkey).Hash -ne 'F45C284737B3D72CC869CE634351B71FF5F60D92C741134EF3B756848AC0BBB5') { throw 'WinKey fixture digest mismatch.' }
           $fixture = Join-Path $root 'stock'
           Expand-Archive -LiteralPath $stock -DestinationPath $fixture
-          & "$root\release-$env:PACKAGE_VERSION\install.ps1" -Check -ShareXPath $fixture
-          if ($LASTEXITCODE -ne 1) { throw 'The packaged PowerShell status check failed.' }
-          ./tests/Patcher.Tests.ps1 -StockDirectory $fixture -Patcher "$root\release-$env:PACKAGE_VERSION\ShareX.MicPatcher.exe" -WinKeyPatcher $winkey
+          $release = Join-Path $root "release-$env:PACKAGE_VERSION"
+          foreach ($variant in 'self-contained', 'runtime-required') {
+            $archive = Join-Path $release "ShareX.MicPatcher-win-x64-$variant.zip"
+            $package = Join-Path $root "package-$variant"
+            Expand-Archive -LiteralPath $archive -DestinationPath $package
+            & "$package\install.ps1" -Check -ShareXPath $fixture
+            if ($LASTEXITCODE -ne 1) { throw "The packaged PowerShell status check failed for $variant." }
+          }
+          ./tests/Patcher.Tests.ps1 -StockDirectory $fixture -Patcher "$root\package-self-contained\ShareX.MicPatcher.exe" -WinKeyPatcher $winkey
       - uses: actions/upload-artifact@v4
         with:
           name: ShareX.MicPatcher-${{ steps.version.outputs.value }}-win-x64
-          path: artifacts/release-${{ steps.version.outputs.value }}/*
+          path: artifacts/release-${{ steps.version.outputs.value }}/*.zip
           if-no-files-found: error
 
   draft-release:
@@ -76,6 +82,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = (Get-ChildItem release -File).FullName
+          $assets = (Get-ChildItem release -File -Filter *.zip).FullName
           gh release create $env:GITHUB_REF_NAME --verify-tag --draft --generate-notes @assets
           if ($LASTEXITCODE) { throw 'Draft release creation failed.' }
