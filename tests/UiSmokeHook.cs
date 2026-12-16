@@ -266,7 +266,15 @@ internal static class StartupHook
         object trayMenu = TrayMenu();
         object statusItem = Items(Get(trayMenu, "Items")).FirstOrDefault(x => Equals(Get(x, "Tag"), "ShareXMic.Status"));
         Require(statusItem != null, "Tray status action was missing.");
-        Log("tray status entry present");
+        object icon = Get(statusItem, "Icon");
+        Require(icon != null, "Tray status icon was missing.");
+        Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
+        Require(Equals(Get(icon, "Icon"), icons.GetField("Microphone").GetRawConstantValue()),
+            "Tray status icon was not the native microphone glyph.");
+        Require(Items(Get(icon, "Classes")).Any(x => Equals(x, "accent-menu-icon")),
+            "Tray status icon did not use ShareX's accent styling.");
+        Require(Equals(Get(icon, "FontSize"), 16d), "Tray status icon was not the native menu size.");
+        Log("tray status entry and native accent icon present");
         RaiseMenuEvent(statusItem, "ClickEvent");
         var timer = Assembly.Load("Avalonia.Base").GetType("Avalonia.Threading.DispatcherTimer");
         timer.GetMethod("RunOnce", new[] { typeof(Action), typeof(TimeSpan), background.GetType() })

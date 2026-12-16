@@ -45,6 +45,12 @@ namespace ShareXMic
                 object item = Activator.CreateInstance(itemType);
                 MicOverlay.Set(item, "Tag", "ShareXMic.Status");
                 MicOverlay.Set(item, "Header", "Microphone status");
+                // Use the host's native accent icon, exactly as for its built-in tray items.
+                Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
+                string microphoneIcon = (string)icons.GetField("Microphone").GetRawConstantValue();
+                MethodInfo createIcon = host.GetType().GetMethod("CreateAccentMenuIcon", InternalStatic,
+                    null, new[] { typeof(string), typeof(double) }, null);
+                MicOverlay.Set(item, "Icon", createIcon.Invoke(null, new object[] { microphoneIcon, 16d }));
                 EventInfo click = itemType.GetEvent("Click");
                 click.AddEventHandler(item, Delegate.CreateDelegate(click.EventHandlerType, this,
                     typeof(TrayStatus).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)));
