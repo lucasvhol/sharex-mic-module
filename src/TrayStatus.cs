@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Linq;
 using System.Reflection;
 
 namespace ShareXMic
@@ -10,7 +11,8 @@ namespace ShareXMic
         private readonly PropertyInfo mainWindow;
         private readonly IDisposable opened;
         private readonly ToolMenu tools;
-        private readonly Action onStatus;
+        private readonly object statusEntry;
+        private readonly MethodInfo buildMenuControls;
         private readonly Action<Exception> onError;
 
         internal TrayStatus(Assembly shareX, ToolMenu tools, Action onStatus, Action<Exception> onError)
@@ -18,7 +20,15 @@ namespace ShareXMic
             Type integration = shareX.GetType("ShareX.MainWindowIntegration", true);
             mainWindow = integration.GetProperty("Instance", InternalStatic);
             this.tools = tools;
-            this.onStatus = onStatus;
+            Type builder = shareX.GetType("ShareX.MainMenuBuilder", true);
+            MethodInfo factory = builder.GetMethod("Tool", InternalStatic, null,
+                new[] { typeof(string), typeof(string), typeof(string), typeof(Action), typeof(string) }, null);
+            Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
+            string microphoneIcon = (string)icons.GetField("Microphone").GetRawConstantValue();
+            statusEntry = factory.Invoke(null, new object[] { "ShareXMic.Status", "Microphone status",
+                microphoneIcon, onStatus, null });
+            buildMenuControls = shareX.GetType("ShareX.MainWindow", true).GetMethod("BuildMenuControls",
+                BindingFlags.Instance | BindingFlags.NonPublic);
             this.onError = onError;
             Type menuType = Assembly.Load("Avalonia.Controls").GetType("Avalonia.Controls.ContextMenu", true);
             object menuOpened = menuType.GetField("OpenedEvent",
@@ -38,29 +48,19 @@ namespace ShareXMic
                 var items = (IList)MicOverlay.Read(menu, "Items");
                 foreach (object existing in items)
                 {
-                    if (Equals(MicOverlay.Read(existing, "Tag"), "ShareXMic.Status")) return;
+                    if (ReferenceEquals(MicOverlay.Read(existing, "Tag"), statusEntry)) return;
                 }
 
-                Type itemType = Assembly.Load("Avalonia.Controls").GetType("Avalonia.Controls.MenuItem", true);
-                object item = Activator.CreateInstance(itemType);
-                MicOverlay.Set(item, "Tag", "ShareXMic.Status");
-                MicOverlay.Set(item, "Header", "Microphone status");
-                // Use the host's native accent icon, exactly as for its built-in tray items.
-                Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
-                string microphoneIcon = (string)icons.GetField("Microphone").GetRawConstantValue();
-                MethodInfo createIcon = host.GetType().GetMethod("CreateAccentMenuIcon", InternalStatic,
-                    null, new[] { typeof(string), typeof(double) }, null);
-                MicOverlay.Set(item, "Icon", createIcon.Invoke(null, new object[] { microphoneIcon, 16d }));
-                EventInfo click = itemType.GetEvent("Click");
-                click.AddEventHandler(item, Delegate.CreateDelegate(click.EventHandlerType, this,
-                    typeof(TrayStatus).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)));
+                // Build the entire row through ShareX so its compact style and click behavior match native items.
+                Array entries = Array.CreateInstance(statusEntry.GetType(), 1);
+                entries.SetValue(statusEntry, 0);
+                var controls = (IEnumerable)buildMenuControls.Invoke(host, new object[] { entries, menu });
+                object item = controls.Cast<object>().Single();
                 items.Insert(Math.Max(0, items.Count - 1), item);
                 tools?.AddToTray(host, menu);
             }
             catch (Exception exception) { onError(exception); }
         }
-
-        private void OnClick(object sender, EventArgs args) { onStatus(); }
 
         public void Dispose() { opened.Dispose(); }
     }

@@ -264,8 +264,24 @@ internal static class StartupHook
     private static void CheckTrayStatus()
     {
         object trayMenu = TrayMenu();
-        object statusItem = Items(Get(trayMenu, "Items")).FirstOrDefault(x => Equals(Get(x, "Tag"), "ShareXMic.Status"));
+        var menuItems = Items(Get(trayMenu, "Items")).ToList();
+        object statusItem = menuItems.FirstOrDefault(x =>
+        {
+            object tag = Get(x, "Tag");
+            return tag != null && tag.GetType().FullName == "ShareX.MainMenuEntry" &&
+                Equals(Get(tag, "Id"), "ShareXMic.Status");
+        });
         Require(statusItem != null, "Tray status action was missing.");
+        int index = menuItems.IndexOf(statusItem);
+        Require(index > 0 && index + 1 < menuItems.Count, "Tray status row was misplaced.");
+        var rowClasses = Items(Get(statusItem, "Classes")).ToArray();
+        Require(rowClasses.Contains("compact-menu-item"), "Tray status row lacked native compact styling.");
+        foreach (object neighbor in new[] { menuItems[index - 1], menuItems[index + 1] })
+        {
+            Require(Items(Get(neighbor, "Classes")).Contains("compact-menu-item"), "Expected a native adjacent menu row.");
+            Require(Equals(Get(statusItem, "Padding"), Get(neighbor, "Padding")),
+                "Tray status row padding differed from native items.");
+        }
         object icon = Get(statusItem, "Icon");
         Require(icon != null, "Tray status icon was missing.");
         Type icons = Assembly.Load("ShareX.Icons").GetType("ShareX.Icons.AppIcons", true);
